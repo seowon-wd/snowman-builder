@@ -1354,7 +1354,13 @@ $('#chatForm').addEventListener('submit', e => {
   const msg = { id: Math.random().toString(36).slice(2, 12), nick, text, at: Date.now() };
   chatInput.value = '';
   // 내 메시지도 저장소나 room에서 되돌아온 것을 받아서 그린다
-  const sent = db ? db.collection('chat').doc(msg.id).set({ ...msg, by: myId }) : room.emit('chat', msg);
+  let sent;
+  if (db) { // 내 문서(chat/<내 id>)에만 쓴다. 남의 문서는 규칙상 쓸 수 없다
+    const list = [...myChat.filter(m => m.at > Date.now() - CHAT_DAYS * 864e5), msg].slice(-MY_CHAT_KEEP);
+    myChat = list;
+    sent = writeChain.then(() => db.doc(`chat/${myId}`).set({ list }));
+    writeChain = sent.catch(() => {});
+  } else sent = room.emit('chat', msg);
   sent.catch(err => {
     chatInput.value = text; // 못 보냈으면 친 글을 돌려준다
     if (err?.code === 'not_permitted' || err?.code === 'invalid_argument') { chatBlocked = true; syncChatInput(); }
@@ -1428,26 +1434,34 @@ function syncShared(docs) {
     addFriend(it, undefined, undefined, rand() * TAU, { key, by, nick: cleanNick(it.nick) || t('someone'), mine: by === myId });
   }
 }
-// claude.ai: 채팅을 공유 저장소에 남겨서 나중에 들어온 사람도 최근 100개를 본다
+// claude.ai: 채팅을 공유 저장소에 남겨서 나중에 들어온 사람도 최근 대화를 본다.
+// 사람마다 문서 하나(chat/<그 사람 id>)에 자기 메시지만 담고, 규칙상 남의 문서는 고치거나 지울 수 없다(페이지 주인만 정리 가능)
+const MY_CHAT_KEEP = 30; // 한 사람이 남기는 최근 메시지 수. 일주일 지난 것은 다음에 보낼 때 빠진다
+let myChat = [];
 function initDbChat() {
   $('#chatBtn').hidden = false;
   chatOnline = true;
   syncChatInput();
   let first = true;
-  db.collection('chat').orderBy('at', 'desc').limit(CHAT_KEEP).onSnapshot(snap => {
-    for (const ch of snap.docChanges()) {
-      if (ch.type === 'removed') { chatMsgs.delete(ch.doc.id); continue; }
-      if (ch.type !== 'added') continue;
-      const d = ch.doc.data(), by = typeof d?.by === 'string' ? d.by : null;
-      const key = [...ghosts].find(([, g]) => by && g.by === by)?.[0];
-      addMessage(normMsg({ ...d, id: ch.doc.id }, by === myId), !first, key);
+  db.collection('chat').onSnapshot(snap => {
+    const seen = new Set();
+    for (const doc of snap.docs) {
+      const list = doc.data()?.list;
+      if (!Array.isArray(list)) continue;
+      const mine = doc.id === myId, key = [...ghosts].find(([, g]) => g.by === doc.id)?.[0];
+      if (mine) myChat = list.filter(d => normMsg(d)).slice(-MY_CHAT_KEEP);
+      for (const d of list.slice(-MY_CHAT_KEEP)) {
+        const m = normMsg(d, mine);
+        if (!m) continue;
+        m.id = `${doc.id}:${m.id}`; // 다른 사람과 id가 겹쳐도 섞이지 않게
+        seen.add(m.id);
+        addMessage(m, !first, key);
+      }
     }
+    for (const id of [...chatMsgs.keys()]) if (!seen.has(id)) chatMsgs.delete(id);
     if (!snap.metadata.fromCache) first = false; // 처음 받은 기록에는 말풍선·안 읽음 표시를 하지 않는다
     renderChat();
   }, () => {});
-  // 일주일 지난 메시지는 정리한다(들어올 때마다 최대 50개)
-  db.collection('chat').where('at', '<', Date.now() - CHAT_DAYS * 864e5).limit(50).get()
-    .then(s => s.docs.forEach(doc => db.doc(`chat/${doc.id}`).delete().catch(() => {}))).catch(() => {});
 }
 async function initShared() {
   const user = await use('user');
