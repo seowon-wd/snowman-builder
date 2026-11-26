@@ -831,11 +831,12 @@ function addFriend(data, x, z, ry = 0, meta = {}) {
   g.position.set(x, 0, z);
   g.rotation.y = ry;
   scene.add(g);
-  const f = { g, arms, data, st: { t: rand() * 2, target: null, minD: 5, maxD: 21 }, key: meta.key, by: meta.by, label: null };
+  const f = { g, arms, data, st: { t: rand() * 2, target: null, minD: 5, maxD: 21 }, key: meta.key, by: meta.by, peer: meta.peer, label: null };
   if (meta.nick) f.label = makeLabel(meta.nick, meta.mine);
   g.userData.friend = f;
   friends.push(f);
-  if (friends.length > (db ? MAX_RENDER : MAX_FRIENDS)) removeFriend(friends[0]); // 오래된 친구부터 떠난다
+  const pool = friends.filter(o => !o.peer); // P2P로 받아 온 남의 눈사람은 따로 센다
+  if (pool.length > (db ? MAX_RENDER : MAX_FRIENDS)) removeFriend(pool[0]); // 오래된 친구부터 떠난다
 }
 function removeFriend(f) {
   if (f === selected) select(null);
@@ -867,13 +868,17 @@ function updateLabels() {
   }
 }
 function saveFriends() {
-  try { localStorage.setItem(FRIENDS_KEY, JSON.stringify(friends.map(f => f.data))); } catch {}
+  try { localStorage.setItem(FRIENDS_KEY, JSON.stringify(friends.filter(f => !f.peer).map(f => f.data))); } catch {}
 }
 function loadFriends() {
   let list = [];
   try { list = JSON.parse(localStorage.getItem(FRIENDS_KEY)) || []; } catch {}
   if (!Array.isArray(list)) return;
-  for (const d of list.slice(-MAX_FRIENDS)) if (validSnowman(d)) addFriend(d, undefined, undefined, 0, { nick: cleanNick(d.nick), mine: true });
+  for (const d of list.slice(-MAX_FRIENDS)) {
+    if (!validSnowman(d)) continue;
+    const item = d.id ? d : { ...d, id: Math.random().toString(36).slice(2, 10) }; // 예전 저장분에는 id가 없다
+    addFriend(item, undefined, undefined, 0, { nick: cleanNick(d.nick), mine: true });
+  }
 }
 function updateFriends(dt) {
   for (const f of friends) {
@@ -1117,7 +1122,7 @@ function select(f) {
   if (f) setHint('friendSel', true);
 }
 // 함께 노는 눈밭에서는 내가 만든 것만 없앨 수 있다. 페이지 주인은 누구 것이든 정리할 수 있다
-const canDelete = f => !db || f.by === myId || amOwner;
+const canDelete = f => !f.peer && (!db || f.by === myId || amOwner);
 function removeSelected() {
   const f = selected;
   if (!f || !canDelete(f)) return;
@@ -1212,7 +1217,7 @@ $('#enterForm').addEventListener('submit', e => {
   enterEl.hidden = true;
   if (!entered) chooseHome();
   entered = true;
-  lastSent = '';
+  for (const k in lastPres) delete lastPres[k]; // 다음 틱에 전부 다시 보낸다
   if (changed && db && myItems.length) saveMine(myItems.map(it => ({ ...it, nick }))); // 바꾼 닉네임을 내 눈사람에도
   renderPeople();
 });
@@ -1406,6 +1411,21 @@ function upsertGhost(p) {
     g.stackLabel.textContent = cleanNick(pr.nick) || t('someone');
   }
   g.view = pr.v === 1;
+  if (Array.isArray(pr.m)) syncPeerSnowmen(p.peer, pr.m, cleanNick(pr.nick) || t('someone'));
+}
+// P2P 모드: 접속해 있는 사람이 저장해 둔 눈사람을 그 사람이 있는 동안 보여 준다
+function syncPeerSnowmen(peer, list, name) {
+  const want = new Map();
+  for (const it of list.slice(-MAX_PER_USER)) if (validSnowman(it) && typeof it.id === 'string') want.set(`${peer}:${it.id}`, it);
+  for (const f of [...friends]) {
+    if (f.peer !== peer) continue;
+    if (!want.has(f.key)) removeFriend(f);
+    else if (f.label) f.label.textContent = name;
+  }
+  const have = new Set(friends.map(f => f.key));
+  for (const [key, it] of want) {
+    if (!have.has(key)) addFriend({ ...it, decor: cleanDecor(it.decor) }, undefined, undefined, rand() * TAU, { key, peer, nick: name });
+  }
 }
 function dropGhostStack(g) {
   if (!g.stack) return;
@@ -1454,6 +1474,7 @@ function removeGhost(peer) {
   dropGhostStack(g);
   g.stackLabel?.remove();
   ghosts.delete(peer);
+  for (const f of [...friends]) if (f.peer === peer) removeFriend(f);
 }
 function updateGhosts(dt) {
   for (const g of ghosts.values()) {
@@ -1471,7 +1492,8 @@ function updateGhosts(dt) {
     placeLabel(g.label, p.x, g.r * 2 + .3, p.z);
   }
 }
-let lastSent = '', presTimer = 0;
+const lastPres = {}; // 바뀐 칸만 보낸다
+let presTimer = 0, p2p = false;
 function sendPresence(dt) {
   if (!room || !entered || (presTimer += dt) < .1) return;
   presTimer = 0;
@@ -1479,15 +1501,72 @@ function sendPresence(dt) {
   const b = ball?.visible ? [r2(ball.position.x), r2(ball.position.z), r2(ball.userData.r)] : null;
   const s = stack.map(e => [r2(e.r), r2(e.y)]); // 쌓는 중인 눈사람
   const pres = { nick, b, s, d: s.length >= 2 ? decor : null, p: [r2(snowman.position.x), r2(snowman.position.z), r2(snowman.rotation.y % TAU)], v: stage === 'view' ? 1 : 0 };
-  const sig = JSON.stringify(pres);
-  if (sig === lastSent) return;
-  lastSent = sig;
-  room.presence(pres).catch(() => {});
+  if (p2p) pres.m = friends.filter(f => !f.peer).map(f => f.data); // 서버가 없으니 내 눈사람은 내가 직접 보여 준다
+  const patch = {};
+  let any = false;
+  for (const k in pres) {
+    const j = JSON.stringify(pres[k]);
+    if (j !== lastPres[k]) { lastPres[k] = j; patch[k] = pres[k]; any = true; }
+  }
+  if (any) room.presence(patch).catch(() => {});
 }
+
+// GitHub Pages처럼 claude.ai 밖에서 열면: Trystero로 브라우저끼리 직접 연결한다(가입·서버 없음).
+// claude.ai의 room과 같은 모양(presence/peers/onPeers/on/emit/onConnection)으로 감싸서 나머지 코드는 그대로 쓴다.
+async function p2pRoom() {
+  let mod;
+  try { mod = await import('https://cdn.jsdelivr.net/npm/trystero@0.26.0/+esm'); } catch { return null; }
+  const tr = mod.joinRoom({ appId: 'snowman-builder-nonamegcbd' }, 'field');
+  const pres = tr.makeAction('pres'), chat = tr.makeAction('chat');
+  const mine = {}, others = new Map(); // peerId -> 합쳐 둔 presence
+  const peerHandlers = [], chatHandlers = [];
+  const peerObj = (peer, presence, self = false) => ({ peer, presence, by: null, isMe: self, sameTab: self, kind: 'viewer', guest: false });
+  let snapshot = [];
+  const rebuild = () => (snapshot = [peerObj(mod.selfId, { ...mine }, true), ...[...others].map(([id, p]) => peerObj(id, p))]);
+  const fire = change => { rebuild(); peerHandlers.forEach(h => h({ peers: snapshot, joined: [], left: [], updated: [], ...change })); };
+  tr.onPeerJoin = id => {
+    if (!others.has(id)) others.set(id, {}); // 상대 상태가 입장 알림보다 먼저 올 수도 있다
+    pres.send(mine, { target: id }); // 새로 온 사람에게 내 상태 전체를
+    fire({ joined: [peerObj(id, others.get(id))] });
+  };
+  tr.onPeerLeave = id => {
+    const p = peerObj(id, others.get(id) || {});
+    others.delete(id);
+    fire({ left: [p] });
+  };
+  pres.onMessage = (patch, { peerId }) => {
+    if (!patch || typeof patch !== 'object' || Array.isArray(patch) || JSON.stringify(patch).length > 20000) return;
+    const cur = { ...(others.get(peerId) || {}) };
+    for (const k in patch) { if (patch[k] === null) delete cur[k]; else cur[k] = patch[k]; }
+    others.set(peerId, cur);
+    fire({ updated: [peerObj(peerId, cur)] });
+  };
+  const deliver = (data, peer, self) => chatHandlers.forEach(h => h({ topic: 'chat', data, ...peerObj(peer, {}, self) }));
+  chat.onMessage = (data, { peerId }) => deliver(data, peerId, false);
+  return {
+    presence(patch) {
+      for (const k in patch) { if (patch[k] === null) delete mine[k]; else mine[k] = patch[k]; }
+      rebuild();
+      return Promise.resolve(pres.send(patch)).catch(() => {});
+    },
+    peers: () => snapshot,
+    onPeers(h) { peerHandlers.push(h); queueMicrotask(() => h({ peers: rebuild(), joined: snapshot, left: [], updated: [] })); return () => {}; },
+    on(topic, h) { if (topic === 'chat') chatHandlers.push(h); return () => {}; },
+    emit(topic, data) {
+      if (topic !== 'chat') return Promise.resolve();
+      deliver(data, mod.selfId, true); // 내 메시지는 바로 그린다
+      return Promise.resolve(chat.send(data)).catch(() => {});
+    },
+    onConnection(h) { queueMicrotask(() => h(true)); return () => {}; },
+  };
+}
+
 async function initRoom() {
-  const r = await use('room');
+  const inClaude = !!window.claude?.use;
+  const r = inClaude ? await use('room') : await p2pRoom();
   if (!r) return;
   room = r;
+  p2p = !inClaude;
   $('#chatBtn').hidden = false;
   room.onConnection(c => { chatOnline = c; syncChatInput(); });
   room.on('chat', msg => {
