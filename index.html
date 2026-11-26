@@ -183,6 +183,7 @@ kbd { font-family: var(--body); font-size: .7rem; padding: .1rem .4rem; border-r
 <section class="panel" data-panel="view" hidden>
   <div class="row">
     <button id="autoBtn" class="b chip" aria-pressed="false"><span data-i18n="autoRotate"></span></button>
+    <button id="photoBtn" class="b"><span data-i18n="photo"></span></button>
     <button id="againBtn" class="b primary"><span data-i18n="again"></span></button>
   </div>
 </section>
@@ -224,6 +225,7 @@ const T = {
     together: '함께 {n}명', peopleTitle: '지금 눈밭에 있는 사람', you: '나', someone: '누군가',
     invite: '친구를 부르려면 이 페이지를 공유해 주세요. 페이지를 연 사람은 모두 같은 눈밭에서 만들어요.',
     changeNick: '닉네임 바꾸기',
+    photo: '사진 저장', photoTitle: '{nick}의 눈사람', photoSaved: '사진을 저장했어요', photoFail: '사진을 저장하지 못했어요. 다시 해 보세요',
     chat: '채팅', send: '보내기', chatPlaceholder: '메시지를 입력하세요', chatPlaceholderPC: '메시지를 입력하세요. Esc로 닫아요', chatOffline: '연결되면 보낼 수 있어요',
     chatEmpty: '아직 대화가 없어요. 먼저 인사해 보세요', chatViewOnly: '보기 권한으로는 메시지를 보낼 수 없어요',
     saveFail: '눈사람을 저장하지 못했어요. 잠시 뒤 다시 해 보세요', offline: '다른 사람의 눈사람을 아직 불러오지 못했어요',
@@ -258,6 +260,7 @@ const T = {
     together: '{n} here', peopleTitle: 'In the snowfield now', you: 'you', someone: 'Someone',
     invite: 'Share this page to invite friends. Everyone who opens it builds in the same snowfield.',
     changeNick: 'Change nickname',
+    photo: 'Save photo', photoTitle: "{nick}'s snowman", photoSaved: 'Photo saved', photoFail: "Couldn't save the photo. Try again",
     chat: 'Chat', send: 'Send', chatPlaceholder: 'Type a message', chatPlaceholderPC: 'Type a message. Esc to close', chatOffline: 'You can send once connected',
     chatEmpty: 'No messages yet. Say hi', chatViewOnly: "View-only access can't send messages",
     saveFail: "Couldn't save the snowman. Try again in a moment", offline: "Other people's snowmen haven't loaded yet",
@@ -1727,6 +1730,49 @@ async function initRoom() {
     renderPeople();
   });
 }
+
+// ---------- 사진 저장: 지금 보이는 장면 + 아래쪽에 닉네임과 날짜 ----------
+// claude.ai 안에서는 페이지가 직접 내려받을 수 없어서 downloads 기능으로, 밖(GitHub Pages)에서는 링크로 저장한다
+let downloads = null;
+if (window.claude?.use) use('downloads').then(d => { downloads = d; $('#photoBtn').hidden = !d; });
+async function takePhoto() {
+  const ringWas = ring.visible;
+  ring.visible = false; // 선택 고리는 사진에 넣지 않는다
+  renderer.render(scene, camera);
+  ring.visible = ringWas;
+  const src = renderer.domElement, w = src.width, h = src.height, s = h / 900;
+  const c = document.createElement('canvas');
+  c.width = w; c.height = h;
+  const x = c.getContext('2d');
+  x.drawImage(src, 0, 0); // 그린 직후 같은 작업 안에서 복사해야 빈 화면이 안 나온다
+  x.shadowColor = 'rgba(10, 16, 40, .6)';
+  x.shadowBlur = 12 * s;
+  x.fillStyle = '#f2f5fc';
+  x.font = `${Math.round(42 * s)}px Jua, "Noto Sans KR", sans-serif`;
+  x.fillText(t('photoTitle').replace('{nick}', nick || t('someone')), 40 * s, h - 66 * s);
+  x.fillStyle = '#b4c3e8';
+  x.font = `${Math.round(22 * s)}px "Noto Sans KR", sans-serif`;
+  const now = new Date();
+  x.fillText(now.toLocaleDateString(lang === 'ko' ? 'ko-KR' : 'en-US', { year: 'numeric', month: 'long', day: 'numeric' }), 40 * s, h - 32 * s);
+  const blob = await new Promise(r => c.toBlob(r, 'image/png'));
+  if (!blob) return setHint('photoFail', true);
+  const p2 = n => String(n).padStart(2, '0');
+  const filename = `snowman-${now.getFullYear()}${p2(now.getMonth() + 1)}${p2(now.getDate())}-${p2(now.getHours())}${p2(now.getMinutes())}.png`;
+  if (downloads) {
+    try { await downloads.save({ filename, data: blob }); setHint('photoSaved', true); }
+    catch (e) { if (e?.code !== 'declined') setHint('photoFail', true); } // 저장 창에서 취소한 건 실패가 아니다
+    return;
+  }
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+  setHint('photoSaved', true);
+}
+$('#photoBtn').onclick = takePhoto;
 
 // ---------- 시작 ----------
 applyLang();
