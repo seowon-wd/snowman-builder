@@ -1307,28 +1307,57 @@ function syncChatInput() {
   chatInput.setAttribute('aria-label', t('chatPlaceholder'));
   $('#chatNote').hidden = !chatBlocked;
 }
-function addChat(name, text, mine) {
-  chatLog.querySelector('.empty')?.remove();
-  const li = document.createElement('li'), b = document.createElement('b'), s = document.createElement('span');
-  if (mine) li.className = 'mine';
-  b.textContent = name; s.textContent = text;
-  li.append(b, s);
-  chatLog.append(li);
-  while (chatLog.children.length > 100) chatLog.firstChild.remove();
-  chatLog.scrollTop = chatLog.scrollHeight;
-  if ($('#chat').hidden && !mine) {
+// 채팅 기록: id로 겹침을 막고, 시간순으로 최근 100개를 보여 준다.
+// claude.ai에서는 공유 저장소(chat 컬렉션)에, GitHub Pages(P2P)에서는 이 브라우저에 저장하고 새로 온 사람에게 넘겨준다
+const chatMsgs = new Map(); // id -> { id, nick, text, at, mine }
+const CHAT_KEEP = 100, CHAT_LOCAL = 'snowman-chat', CHAT_DAYS = 7;
+function normMsg(d, mine) {
+  const text = cleanText(d?.text), at = Number(d?.at), id = typeof d?.id === 'string' ? d.id.slice(0, 40) : '';
+  if (!text || !id || !isFinite(at)) return null;
+  return { id, nick: cleanNick(d.nick) || t('someone'), text, at: Math.min(at, Date.now() + 60000), mine: !!mine };
+}
+// live: 지금 막 온 메시지(말풍선·안 읽음 표시). 기록에서 불러온 것은 false
+function addMessage(m, live, key) {
+  if (!m || chatMsgs.has(m.id)) return;
+  chatMsgs.set(m.id, m);
+  if (!live) return;
+  const who = m.mine ? 'me' : key;
+  if (who) say(who, m.text);
+  if ($('#chat').hidden && !m.mine) {
     unread++;
     $('#chatBadge').textContent = unread > 9 ? '9+' : String(unread);
     $('#chatBadge').hidden = false;
   }
 }
+const sortedMsgs = () => [...chatMsgs.values()].sort((a, b) => a.at - b.at);
+const plainMsgs = () => sortedMsgs().slice(-CHAT_KEEP).map(({ id, nick, text, at }) => ({ id, nick, text, at }));
+function renderChat() {
+  const list = sortedMsgs();
+  for (const m of list.slice(0, Math.max(0, list.length - CHAT_KEEP))) chatMsgs.delete(m.id);
+  const shown = list.slice(-CHAT_KEEP);
+  const atBottom = chatLog.scrollHeight - chatLog.scrollTop - chatLog.clientHeight < 40;
+  chatLog.replaceChildren(...(shown.length ? shown.map(m => {
+    const li = document.createElement('li'), b = document.createElement('b'), s = document.createElement('span');
+    if (m.mine) li.className = 'mine';
+    b.textContent = m.nick; s.textContent = m.text;
+    li.append(b, s);
+    return li;
+  }) : [Object.assign(document.createElement('li'), { className: 'empty', textContent: t('chatEmpty') })]));
+  if (!shown.length) chatLog.firstChild.dataset.i18n = 'chatEmpty';
+  if (atBottom) chatLog.scrollTop = chatLog.scrollHeight;
+  if (p2p) try { localStorage.setItem(CHAT_LOCAL, JSON.stringify(shown.map(({ id, nick, text, at, mine }) => ({ id, nick, text, at, mine })))); } catch {}
+}
 $('#chatForm').addEventListener('submit', e => {
   e.preventDefault();
   const text = cleanText(chatInput.value);
-  if (!text || !room || chatInput.disabled) return;
-  // 내 메시지도 되돌아온 것을 받아서 그린다
-  room.emit('chat', { nick, text }).then(() => { chatInput.value = ''; }).catch(err => {
-    if (err?.code === 'not_permitted') { chatBlocked = true; syncChatInput(); }
+  if (!text || chatInput.disabled || (!db && !room)) return;
+  const msg = { id: Math.random().toString(36).slice(2, 12), nick, text, at: Date.now() };
+  chatInput.value = '';
+  // 내 메시지도 저장소나 room에서 되돌아온 것을 받아서 그린다
+  const sent = db ? db.collection('chat').doc(msg.id).set({ ...msg, by: myId }) : room.emit('chat', msg);
+  sent.catch(err => {
+    chatInput.value = text; // 못 보냈으면 친 글을 돌려준다
+    if (err?.code === 'not_permitted' || err?.code === 'invalid_argument') { chatBlocked = true; syncChatInput(); }
   });
 });
 
@@ -1399,6 +1428,27 @@ function syncShared(docs) {
     addFriend(it, undefined, undefined, rand() * TAU, { key, by, nick: cleanNick(it.nick) || t('someone'), mine: by === myId });
   }
 }
+// claude.ai: 채팅을 공유 저장소에 남겨서 나중에 들어온 사람도 최근 100개를 본다
+function initDbChat() {
+  $('#chatBtn').hidden = false;
+  chatOnline = true;
+  syncChatInput();
+  let first = true;
+  db.collection('chat').orderBy('at', 'desc').limit(CHAT_KEEP).onSnapshot(snap => {
+    for (const ch of snap.docChanges()) {
+      if (ch.type === 'removed') { chatMsgs.delete(ch.doc.id); continue; }
+      if (ch.type !== 'added') continue;
+      const d = ch.doc.data(), by = typeof d?.by === 'string' ? d.by : null;
+      const key = [...ghosts].find(([, g]) => by && g.by === by)?.[0];
+      addMessage(normMsg({ ...d, id: ch.doc.id }, by === myId), !first, key);
+    }
+    if (!snap.metadata.fromCache) first = false; // 처음 받은 기록에는 말풍선·안 읽음 표시를 하지 않는다
+    renderChat();
+  }, () => {});
+  // 일주일 지난 메시지는 정리한다(들어올 때마다 최대 50개)
+  db.collection('chat').where('at', '<', Date.now() - CHAT_DAYS * 864e5).limit(50).get()
+    .then(s => s.docs.forEach(doc => db.doc(`chat/${doc.id}`).delete().catch(() => {}))).catch(() => {});
+}
 async function initShared() {
   const user = await use('user');
   myId = (await user?.id?.()) ?? null;
@@ -1406,6 +1456,7 @@ async function initShared() {
   const d = myId && await use('db');
   if (!d) { loadFriends(); return; } // 혼자 여는 경우: 이 브라우저에만 저장
   db = d;
+  initDbChat();
   let local = [];
   try { local = JSON.parse(localStorage.getItem(FRIENDS_KEY)) || []; } catch {}
   let migrated = !Array.isArray(local) || !local.length;
@@ -1470,6 +1521,7 @@ function upsertGhost(p) {
     g.stackLabel.textContent = cleanNick(pr.nick) || t('someone');
   }
   g.view = pr.v === 1;
+  g.by = p.by; // 저장소 채팅의 말풍선을 이 눈덩이 위에 띄우려고
   if (Array.isArray(pr.m)) syncPeerSnowmen(p.peer, pr.m, cleanNick(pr.nick) || t('someone'));
 }
 // P2P 모드: 접속해 있는 사람이 저장해 둔 눈사람을 그 사람이 있는 동안 보여 준다
@@ -1576,7 +1628,7 @@ async function p2pRoom() {
   let mod;
   try { mod = await import('https://cdn.jsdelivr.net/npm/trystero@0.26.0/+esm'); } catch { return null; }
   const tr = mod.joinRoom({ appId: 'snowman-builder-seowon-wd' }, 'field');
-  const pres = tr.makeAction('pres'), chat = tr.makeAction('chat');
+  const pres = tr.makeAction('pres'), chat = tr.makeAction('chat'), hist = tr.makeAction('hist');
   const mine = {}, others = new Map(); // peerId -> 합쳐 둔 presence
   const peerHandlers = [], chatHandlers = [];
   const peerObj = (peer, presence, self = false) => ({ peer, presence, by: null, isMe: self, sameTab: self, kind: 'viewer', guest: false });
@@ -1586,6 +1638,7 @@ async function p2pRoom() {
   tr.onPeerJoin = id => {
     if (!others.has(id)) others.set(id, {}); // 상대 상태가 입장 알림보다 먼저 올 수도 있다
     pres.send(mine, { target: id }); // 새로 온 사람에게 내 상태 전체를
+    hist.send(api.history?.() ?? [], { target: id }); // 그리고 내가 가진 채팅 기록을
     fire({ joined: [peerObj(id, others.get(id))] });
   };
   tr.onPeerLeave = id => {
@@ -1602,7 +1655,11 @@ async function p2pRoom() {
   };
   const deliver = (data, peer, self) => chatHandlers.forEach(h => h({ topic: 'chat', data, ...peerObj(peer, {}, self) }));
   chat.onMessage = (data, { peerId }) => deliver(data, peerId, false);
-  return {
+  hist.onMessage = (list, { peerId }) => {
+    if (!Array.isArray(list)) return;
+    for (const data of list.slice(-100)) chatHandlers.forEach(h => h({ topic: 'chat', data, history: true, ...peerObj(peerId, {}) }));
+  };
+  const api = {
     presence(patch) {
       for (const k in patch) { if (patch[k] === null) delete mine[k]; else mine[k] = patch[k]; }
       rebuild();
@@ -1618,6 +1675,7 @@ async function p2pRoom() {
     },
     onConnection(h) { queueMicrotask(() => h(true)); return () => {}; },
   };
+  return api;
 }
 
 async function initRoom() {
@@ -1627,14 +1685,19 @@ async function initRoom() {
   room = r;
   p2p = !inClaude;
   $('#chatBtn').hidden = false;
-  room.onConnection(c => { chatOnline = c; syncChatInput(); });
+  room.onConnection(c => { chatOnline = c || !!db; syncChatInput(); });
+  // 공유 저장소가 없을 때(P2P)의 채팅. 저장소가 있으면 메시지는 저장소로만 오간다
   room.on('chat', msg => {
-    const text = cleanText(msg.data?.text);
-    if (!text) return;
-    const mine = msg.isMe && msg.sameTab;
-    addChat(cleanNick(msg.data?.nick) || t('someone'), text, mine);
-    say(mine ? 'me' : msg.peer, text);
+    addMessage(normMsg(msg.data, msg.isMe && msg.sameTab), !msg.history, msg.peer);
+    renderChat();
   });
+  if (p2p) {
+    room.history = plainMsgs; // 새로 들어온 사람에게 넘겨줄 기록
+    let saved = [];
+    try { saved = JSON.parse(localStorage.getItem(CHAT_LOCAL)) || []; } catch {}
+    if (Array.isArray(saved)) for (const d of saved) addMessage(normMsg(d, d?.mine), false);
+    renderChat();
+  }
   room.onPeers(ch => {
     for (const p of ch.left) removeGhost(p.peer);
     for (const p of [...ch.joined, ...ch.updated]) if (p.kind === 'viewer' && !p.sameTab) upsertGhost(p);
@@ -1642,9 +1705,11 @@ async function initRoom() {
   }, () => {
     for (const k of [...ghosts.keys()]) removeGhost(k);
     room = null;
-    chatOnline = false;
-    syncChatInput();
-    $('#chatBtn').hidden = $('#chat').hidden = true;
+    if (!db) { // 저장소로 채팅하는 중이면 채팅은 그대로 둔다
+      chatOnline = false;
+      syncChatInput();
+      $('#chatBtn').hidden = $('#chat').hidden = true;
+    }
     renderPeople();
   });
 }
