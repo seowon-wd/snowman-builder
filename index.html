@@ -1,0 +1,1542 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>눈사람 만들기</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Jua&family=Noto+Sans+KR:wght@400;500&display=swap">
+<style>
+/* 해 질 녘 3D 눈밭이 화면 전체, 위에 단계 탭과 안내, 아래에 반투명 조작 패널. 한 가지 분위기(노을 지는 밤)로 고정한 단일 테마 */
+:root {
+  --night: #17224a;   /* 하늘 꼭대기, 패널 바탕 */
+  --dusk: #3b4f8f;
+  --peach: #ffb48a;   /* 노을빛, 주요 버튼 */
+  --snow: #f2f5fc;
+  --frost: #b4c3e8;   /* 보조 글자 */
+  --glass: rgba(23, 34, 74, .58);
+  --line: rgba(242, 245, 252, .2);
+  --display: 'Jua', 'Noto Sans KR', system-ui, sans-serif;
+  --body: 'Noto Sans KR', system-ui, sans-serif;
+  color-scheme: dark;
+}
+html, body { height: 100%; margin: 0; overflow: hidden; background: var(--night); color: var(--snow); font-family: var(--body); -webkit-tap-highlight-color: transparent; }
+#stage { position: fixed; inset: 0; }
+#stage canvas { display: block; touch-action: none; }
+button { font: inherit; color: inherit; }
+:focus-visible { outline: 3px solid var(--peach); outline-offset: 2px; }
+
+.top { position: fixed; top: calc(env(safe-area-inset-top, 0px) + 14px); left: 0; right: 0; display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 0 16px; pointer-events: none; }
+.tabs { pointer-events: auto; display: flex; padding: 4px; border-radius: 999px; background: var(--glass); border: 1px solid var(--line); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); }
+.tabs button { font-family: var(--display); font-size: 1.05rem; padding: .45rem 1.15rem; border: 0; border-radius: 999px; background: none; color: var(--frost); cursor: pointer; }
+.tabs button[aria-selected="true"] { background: var(--snow); color: var(--night); }
+.tabs button[aria-disabled="true"] { opacity: .45; cursor: default; }
+#hint { margin: 0; max-width: 26ch; font-family: var(--display); font-size: clamp(1.15rem, 3.8vw, 1.5rem); line-height: 1.35; text-align: center; text-wrap: balance; text-shadow: 0 2px 14px rgba(10, 16, 40, .7); }
+#hint.pop { animation: pop .4s ease-out; }
+@keyframes pop { from { opacity: 0; transform: translateY(-6px); } }
+
+.corner { position: fixed; top: calc(env(safe-area-inset-top, 0px) + 14px); right: max(14px, calc(env(safe-area-inset-right, 0px) + 14px)); display: flex; gap: 8px; }
+.icon { min-width: 44px; height: 44px; padding: 0 12px; border-radius: 999px; border: 1px solid var(--line); background: var(--glass); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); display: grid; place-items: center; cursor: pointer; font-family: var(--display); font-size: .95rem; }
+.icon svg { width: 22px; height: 22px; }
+#snowBtn[aria-pressed="false"] svg { opacity: .4; }
+#snowBtn .slash { display: none; }
+#snowBtn[aria-pressed="false"] .slash { display: block; }
+
+.panel { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(env(safe-area-inset-bottom, 0px) + 16px); width: min(580px, calc(100% - 32px)); box-sizing: border-box; padding: 14px 16px; display: flex; flex-direction: column; gap: 12px; border-radius: 22px; background: var(--glass); border: 1px solid var(--line); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); }
+.row { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+.b { min-height: 44px; padding: .55rem 1rem; display: inline-flex; align-items: center; gap: .5rem; font-family: var(--display); font-size: 1.02rem; border-radius: 14px; border: 1px solid var(--line); background: rgba(242, 245, 252, .1); cursor: pointer; }
+.b:disabled { opacity: .4; cursor: default; }
+.b.primary { background: var(--peach); color: var(--night); border-color: transparent; }
+.b.ghost { background: none; color: var(--frost); }
+kbd { font-family: var(--body); font-size: .7rem; padding: .1rem .4rem; border-radius: 6px; background: rgba(23, 34, 74, .15); }
+.help { margin: 0; font-size: .8rem; line-height: 1.5; color: var(--frost); text-align: center; }
+.size { display: flex; justify-content: center; align-items: baseline; gap: .5rem; color: var(--frost); }
+.size b { font-family: var(--display); font-weight: 400; font-size: 1.7rem; color: var(--snow); font-variant-numeric: tabular-nums; }
+.choice { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; padding-bottom: 12px; border-bottom: 1px solid var(--line); }
+
+.chip[aria-pressed="true"], .chip[aria-checked="true"] { background: var(--snow); color: var(--night); border-color: transparent; }
+.slots { display: flex; flex-wrap: wrap; justify-content: center; gap: 2px 4px; border-bottom: 1px solid var(--line); }
+.slot { min-height: 40px; padding: .3rem .65rem; display: inline-flex; align-items: center; gap: .35rem; font-family: var(--display); font-size: 1.02rem; color: var(--frost); background: none; border: 0; border-bottom: 2px solid transparent; margin-bottom: -1px; cursor: pointer; }
+.slot[aria-selected="true"] { color: var(--snow); border-bottom-color: var(--peach); }
+.slot[data-on="true"]::after { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--peach); }
+.opts { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 8px; }
+.swatches { display: flex; gap: 4px; }
+.swatch { width: 30px; height: 30px; padding: 0; border-radius: 50%; border: 2px solid transparent; box-shadow: inset 0 0 0 2px rgba(23, 34, 74, .6); cursor: pointer; }
+.swatch[aria-checked="true"] { border-color: var(--snow); }
+
+#labels { position: fixed; inset: 0; pointer-events: none; overflow: hidden; }
+.tag { position: absolute; left: 0; top: 0; padding: .12rem .6rem; border-radius: 999px; background: var(--glass); border: 1px solid var(--line); font-family: var(--display); font-size: .92rem; white-space: nowrap; }
+.tag.mine { color: var(--peach); border-color: var(--peach); }
+.tag.live::before { content: ""; display: inline-block; width: 7px; height: 7px; margin-right: .35rem; border-radius: 50%; background: var(--peach); vertical-align: .1em; }
+.enter { position: fixed; inset: 0; z-index: 20; display: grid; place-items: center; padding: 16px; background: rgba(15, 22, 52, .45); backdrop-filter: blur(3px); -webkit-backdrop-filter: blur(3px); }
+.card { width: min(360px, 100%); box-sizing: border-box; padding: 24px; display: flex; flex-direction: column; gap: 12px; border-radius: 24px; background: var(--glass); border: 1px solid var(--line); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); }
+.card h1 { margin: 0; font-family: var(--display); font-weight: 400; font-size: 1.9rem; text-wrap: balance; }
+.card p { margin: 0; font-size: .9rem; line-height: 1.6; color: var(--frost); }
+.card label { font-family: var(--display); font-size: 1rem; }
+.card input { font-family: var(--display); font-size: 1.25rem; padding: .6rem .9rem; border-radius: 14px; border: 1px solid var(--line); background: rgba(242, 245, 252, .12); color: var(--snow); }
+.card .err { color: var(--peach); }
+.card .b { justify-content: center; }
+.people { position: fixed; z-index: 21; top: calc(env(safe-area-inset-top, 0px) + 66px); right: max(14px, calc(env(safe-area-inset-right, 0px) + 14px)); width: min(280px, calc(100% - 32px)); box-sizing: border-box; padding: 14px 16px; display: flex; flex-direction: column; gap: 10px; border-radius: 18px; background: var(--glass); border: 1px solid var(--line); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); }
+.people h2 { margin: 0; font-family: var(--display); font-weight: 400; font-size: 1.05rem; }
+.people ul { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 6px; font-family: var(--display); font-size: 1.05rem; }
+.people .me { color: var(--peach); }
+.people .help { text-align: left; }
+.corner { z-index: 21; }
+#chatBtn { display: inline-flex; align-items: center; gap: 4px; }
+.badge { min-width: 18px; height: 18px; padding: 0 5px; box-sizing: border-box; border-radius: 9px; background: var(--peach); color: var(--night); font-family: var(--body); font-size: .72rem; display: inline-grid; place-items: center; }
+.chat { position: fixed; z-index: 21; left: max(14px, calc(env(safe-area-inset-left, 0px) + 14px)); top: calc(env(safe-area-inset-top, 0px) + 66px); width: min(320px, calc(100% - 32px)); max-height: min(46vh, 420px); box-sizing: border-box; padding: 12px; display: flex; flex-direction: column; gap: 10px; border-radius: 18px; background: var(--glass); border: 1px solid var(--line); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); }
+.log { flex: 1; min-height: 60px; margin: 0; padding: 0; list-style: none; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; }
+.log li { font-size: .9rem; line-height: 1.45; overflow-wrap: anywhere; }
+.log b { margin-right: .4rem; font-family: var(--display); font-weight: 400; color: var(--frost); }
+.log li.mine b { color: var(--peach); }
+.log .empty { color: var(--frost); }
+.chatform { display: flex; gap: 6px; }
+.chatform input { flex: 1; min-width: 0; font: inherit; font-size: 1rem; padding: .5rem .75rem; border-radius: 12px; border: 1px solid var(--line); background: rgba(242, 245, 252, .12); color: var(--snow); }
+.chatform input:disabled { opacity: .6; }
+.tag.bubble { max-width: 220px; white-space: normal; text-align: center; font-family: var(--body); font-size: .85rem; background: var(--snow); color: var(--night); border-color: transparent; }
+.float { position: fixed; left: 0; top: 0; z-index: 5; background: var(--night); border-color: var(--peach); box-shadow: 0 6px 18px rgba(10, 16, 40, .45); }
+#joy { position: fixed; left: max(24px, calc(env(safe-area-inset-left, 0px) + 24px)); width: 120px; height: 120px; border-radius: 50%; background: rgba(242, 245, 252, .12); border: 2px solid var(--line); touch-action: none; }
+#joy .knob { position: absolute; left: 50%; top: 50%; width: 52px; height: 52px; margin: -26px; border-radius: 50%; background: var(--snow); opacity: .85; pointer-events: none; }
+
+@media (max-width: 560px) {
+  .top { top: calc(env(safe-area-inset-top, 0px) + 66px); }
+  .b { font-size: .95rem; padding: .5rem .8rem; }
+}
+@media (pointer: coarse) { kbd { display: none; } }
+@media (prefers-reduced-motion: reduce) { #hint.pop { animation: none; } }
+</style>
+
+<div id="stage"></div>
+<div id="labels"></div>
+
+<header class="top">
+  <nav class="tabs" role="tablist">
+    <button role="tab" data-stage="roll" aria-selected="true"><span data-i18n="tabRoll"></span></button>
+    <button role="tab" data-stage="decorate" aria-selected="false"><span data-i18n="tabDecorate"></span></button>
+    <button role="tab" data-stage="view" aria-selected="false"><span data-i18n="tabView"></span></button>
+  </nav>
+  <p id="hint" role="status" aria-live="polite"></p>
+</header>
+
+<div class="corner">
+  <button id="peopleBtn" class="icon" aria-expanded="false" aria-controls="people"></button>
+  <button id="chatBtn" class="icon" aria-expanded="false" aria-controls="chat" hidden><span data-i18n="chat"></span><span id="chatBadge" class="badge" hidden></span></button>
+  <button id="snowBtn" class="icon" aria-pressed="true">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
+      <path d="M12 2v20M3.3 7l17.4 10M3.3 17L20.7 7M9 3.5l3 2.5 3-2.5M9 20.5l3-2.5 3 2.5"/>
+      <path class="slash" d="M3 3l18 18" stroke-width="2.4"/>
+    </svg>
+  </button>
+  <button id="lang" class="icon"></button>
+</div>
+
+<div id="joy" hidden><div class="knob"></div></div>
+<button id="delBtn" class="b float" hidden><span data-i18n="remove"></span></button>
+
+<div id="people" class="people" hidden>
+  <h2 data-i18n="peopleTitle"></h2>
+  <ul id="peopleList"></ul>
+  <p class="help" data-i18n="invite"></p>
+  <button id="nickBtn" class="b"><span data-i18n="changeNick"></span></button>
+</div>
+
+<section id="chat" class="chat" hidden>
+  <ol id="chatLog" class="log" aria-live="polite"><li class="empty" data-i18n="chatEmpty"></li></ol>
+  <form id="chatForm" class="chatform">
+    <input id="chatInput" maxlength="200" autocomplete="off" enterkeyhint="send" disabled>
+    <button class="b primary" type="submit"><span data-i18n="send"></span></button>
+  </form>
+  <p id="chatNote" class="help" hidden data-i18n="chatViewOnly"></p>
+</section>
+
+<div id="enter" class="enter" role="dialog" aria-modal="true" aria-labelledby="enterTitle">
+  <form id="enterForm" class="card" novalidate>
+    <h1 id="enterTitle" data-i18n="enterTitle"></h1>
+    <p data-i18n="enterDesc"></p>
+    <label for="nickInput" data-i18n="nickLabel"></label>
+    <input id="nickInput" maxlength="12" autocomplete="nickname" enterkeyhint="go">
+    <p id="nickErr" class="err" hidden data-i18n="nickNeeded"></p>
+    <button class="b primary" type="submit"><span data-i18n="enter"></span></button>
+  </form>
+</div>
+
+<section class="panel" data-panel="roll">
+  <div id="choice" class="choice" hidden>
+    <button id="finishBtn" class="b primary"><span data-i18n="finishKo"></span></button>
+    <button id="moreBtn" class="b"><span data-i18n="oneMore"></span></button>
+  </div>
+  <div class="size"><span data-i18n="diameter"></span><b id="size">0.7 m</b></div>
+  <div class="row">
+    <button id="stackBtn" class="b primary"><span data-i18n="stack"></span><kbd>Space</kbd></button>
+    <button id="undoBtn" class="b" disabled><span data-i18n="undo"></span></button>
+    <button id="resetBtn" class="b ghost"><span data-i18n="reset"></span></button>
+  </div>
+  <p id="help" class="help"></p>
+</section>
+
+<section class="panel" data-panel="decorate" hidden>
+  <div id="slots" class="slots" role="tablist"></div>
+  <div id="opts" class="opts"></div>
+  <div class="row"><button id="doneBtn" class="b primary"><span data-i18n="done"></span></button></div>
+</section>
+
+<section class="panel" data-panel="view" hidden>
+  <div class="row">
+    <button id="autoBtn" class="b chip" aria-pressed="false"><span data-i18n="autoRotate"></span></button>
+    <button id="againBtn" class="b primary"><span data-i18n="again"></span></button>
+  </div>
+</section>
+
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+} }
+</script>
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+const $ = s => document.querySelector(s);
+const V3 = THREE.Vector3, TAU = Math.PI * 2, rand = Math.random;
+const coarse = matchMedia('(pointer: coarse)').matches;
+const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const ease = k => k < .5 ? 2 * k * k : 1 - (-2 * k + 2) ** 2 / 2;
+
+// ---------- 언어 ----------
+const T = {
+  ko: {
+    tabRoll: '굴리기', tabDecorate: '꾸미기', tabView: '감상',
+    start: '눈덩이를 굴려 크게 만들어 보세요',
+    next: '새 눈덩이를 굴려 위에 올려 보세요. 아래보다 작아야 해요',
+    choose: '이대로 완성할까요, 하나 더 쌓을까요?',
+    third: '하나 더 굴려서 맨 위에 올려 보세요',
+    full: '눈덩이는 세 개까지 쌓을 수 있어요',
+    tooBig: '조금 더 작게 만들어 주세요',
+    tooSmall: '조금 더 굴려서 키워 주세요',
+    need2: '눈덩이를 두 개 이상 쌓으면 열려요',
+    decorate: '꾸밀 곳을 고르고 마음에 드는 모양을 골라 보세요',
+    view: '드래그로 돌려 보고, 휠이나 두 손가락으로 확대해 보세요',
+    saved: '완성한 눈사람은 눈밭에서 놀고 있어요. 새 눈사람을 만들어 보세요',
+    friendSel: '끌어서 옮기거나, 없애기를 눌러 보세요', remove: '없애기',
+    enterTitle: '눈밭에 들어가기', enterDesc: '함께 노는 사람들에게 보일 닉네임을 정해 주세요. 내가 만든 눈사람 위에 이 이름이 떠요.',
+    nickLabel: '닉네임', enter: '입장하기', nickNeeded: '닉네임을 입력해 주세요',
+    together: '함께 {n}명', peopleTitle: '지금 눈밭에 있는 사람', you: '나', someone: '누군가',
+    invite: '친구를 부르려면 이 페이지를 공유해 주세요. 페이지를 연 사람은 모두 같은 눈밭에서 만들어요.',
+    changeNick: '닉네임 바꾸기',
+    chat: '채팅', send: '보내기', chatPlaceholder: '메시지를 입력하세요', chatOffline: '연결되면 보낼 수 있어요',
+    chatEmpty: '아직 대화가 없어요. 먼저 인사해 보세요', chatViewOnly: '보기 권한으로는 메시지를 보낼 수 없어요',
+    saveFail: '눈사람을 저장하지 못했어요. 잠시 뒤 다시 해 보세요', offline: '다른 사람의 눈사람을 아직 불러오지 못했어요',
+    diameter: '지름', stack: '눈사람에 올리기', undo: '맨 위 내리기', reset: '처음부터',
+    finishKo: '이대로 완성 (한국식)', oneMore: '하나 더 쌓기 (서양식)',
+    helpPC: 'WASD 또는 방향키로 굴리고, 마우스로 드래그하면 카메라가 돌아가요',
+    helpTouch: '왼쪽 아래 조이스틱으로 굴리고, 화면을 드래그하면 카메라가 돌아가요',
+    eyes: '눈', nose: '코', mouth: '입', hat: '모자', scarf: '목도리', buttons: '단추', arms: '팔',
+    o_none: '없음', o_coal: '숯', o_button: '단추', o_pebble: '조약돌', o_cap: '병뚜껑',
+    o_carrot: '당근', o_rudolph: '루돌프 코', o_tangerine: '귤', o_pinecone: '솔방울', o_smile: '숯 미소',
+    o_top: '실크햇', o_beanie: '털모자', o_santa: '산타 모자', o_antlers: '루돌프 뿔', o_bucket: '양동이', o_knit: '털실 목도리', o_stick: '나뭇가지',
+    done: '완성하기', autoRotate: '자동 회전', again: '다시 만들기',
+    snowOn: '눈 내리기 끄기', snowOff: '눈 내리기 켜기', langBtn: 'EN', langLabel: 'Switch to English',
+    black: '검정', red: '빨강', navy: '남색', green: '초록', yellow: '노랑', blue: '파랑', hatColor: '모자 색', scarfColor: '목도리 색',
+  },
+  en: {
+    tabRoll: 'Roll', tabDecorate: 'Decorate', tabView: 'Admire',
+    start: 'Roll the snowball to make it bigger',
+    next: 'Roll a new snowball and put it on top. It has to be smaller than the one below',
+    choose: 'Finish like this, or add one more?',
+    third: 'Roll one more and put it on top',
+    full: 'You can stack up to three snowballs',
+    tooBig: 'Make it a little smaller than the one below',
+    tooSmall: 'Roll it a bit more so it grows',
+    need2: 'Stack two snowballs to open this',
+    decorate: 'Pick a spot, then choose how it looks',
+    view: 'Drag to turn it, scroll or pinch to zoom',
+    saved: 'Your snowman is out playing in the field. Start a new one',
+    friendSel: 'Drag to move it, or remove it', remove: 'Remove',
+    enterTitle: 'Join the snowfield', enterDesc: 'Pick a nickname for the people playing with you. It shows above the snowmen you make.',
+    nickLabel: 'Nickname', enter: 'Join', nickNeeded: 'Enter a nickname',
+    together: '{n} here', peopleTitle: 'In the snowfield now', you: 'you', someone: 'Someone',
+    invite: 'Share this page to invite friends. Everyone who opens it builds in the same snowfield.',
+    changeNick: 'Change nickname',
+    chat: 'Chat', send: 'Send', chatPlaceholder: 'Type a message', chatOffline: 'You can send once connected',
+    chatEmpty: 'No messages yet. Say hi', chatViewOnly: "View-only access can't send messages",
+    saveFail: "Couldn't save the snowman. Try again in a moment", offline: "Other people's snowmen haven't loaded yet",
+    diameter: 'Diameter', stack: 'Add to snowman', undo: 'Take off top', reset: 'Start over',
+    finishKo: 'Finish with two', oneMore: 'Add a third',
+    helpPC: 'Roll with WASD or the arrow keys. Drag with the mouse to turn the camera',
+    helpTouch: 'Roll with the joystick at the bottom left. Drag the screen to turn the camera',
+    eyes: 'Eyes', nose: 'Nose', mouth: 'Mouth', hat: 'Hat', scarf: 'Scarf', buttons: 'Buttons', arms: 'Arms',
+    o_none: 'None', o_coal: 'Coal', o_button: 'Buttons', o_pebble: 'Pebbles', o_cap: 'Bottle caps',
+    o_carrot: 'Carrot', o_rudolph: 'Red nose', o_tangerine: 'Tangerine', o_pinecone: 'Pinecone', o_smile: 'Coal smile',
+    o_top: 'Top hat', o_beanie: 'Beanie', o_santa: 'Santa hat', o_antlers: 'Antlers', o_bucket: 'Bucket', o_knit: 'Knit scarf', o_stick: 'Twigs',
+    done: 'Finish', autoRotate: 'Auto rotate', again: 'Make another',
+    snowOn: 'Turn snowfall off', snowOff: 'Turn snowfall on', langBtn: '한국어', langLabel: '한국어로 보기',
+    black: 'Black', red: 'Red', navy: 'Navy', green: 'Green', yellow: 'Yellow', blue: 'Blue', hatColor: 'Hat color', scarfColor: 'Scarf color',
+  },
+};
+let lang = null;
+try { lang = localStorage.getItem('snowman-lang'); } catch {}
+if (!T[lang]) lang = (navigator.language || '').toLowerCase().startsWith('ko') ? 'ko' : 'en';
+const t = k => T[lang][k] ?? k;
+
+let hintKey = 'start', shownHint = 'start', hintTimer;
+function showHint(k) {
+  shownHint = k;
+  const el = $('#hint');
+  el.textContent = t(k);
+  el.classList.remove('pop'); void el.offsetWidth; el.classList.add('pop');
+}
+function setHint(k, flash) {
+  clearTimeout(hintTimer);
+  if (flash) { showHint(k); hintTimer = setTimeout(() => showHint(hintKey), 2600); }
+  else { hintKey = k; showHint(k); }
+}
+function applyLang() {
+  document.documentElement.lang = lang;
+  document.querySelectorAll('[data-i18n]').forEach(el => { el.textContent = t(el.dataset.i18n); });
+  $('#lang').textContent = t('langBtn');
+  $('#lang').setAttribute('aria-label', t('langLabel'));
+  $('#help').textContent = t(coarse ? 'helpTouch' : 'helpPC');
+  $('#hint').textContent = t(shownHint);
+  syncSnowBtn();
+  renderDecorUI();
+  renderPeople();
+  syncChatInput();
+}
+$('#lang').onclick = () => {
+  lang = lang === 'ko' ? 'en' : 'ko';
+  try { localStorage.setItem('snowman-lang', lang); } catch {}
+  applyLang();
+};
+
+// ---------- 장면 ----------
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setSize(innerWidth, innerHeight);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.05;
+$('#stage').appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.fog = new THREE.Fog(0xd9b1ae, 40, 110);
+const camera = new THREE.PerspectiveCamera(50, innerWidth / innerHeight, 0.1, 400);
+camera.position.set(0, 4.5, 13);
+
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true;
+controls.enablePan = false;
+controls.minDistance = 4;
+controls.maxDistance = 30;
+controls.minPolarAngle = 0.25;
+controls.maxPolarAngle = 1.42;
+controls.autoRotateSpeed = 1.2;
+controls.touches.TWO = THREE.TOUCH.DOLLY_PAN;
+
+// 노을 하늘: 위는 짙은 파랑, 지평선은 복숭아빛, 낮은 해
+const sunDir = new V3(-0.72, 0.27, -0.64).normalize();
+scene.add(new THREE.Mesh(new THREE.SphereGeometry(250, 32, 16), new THREE.ShaderMaterial({
+  side: THREE.BackSide, depthWrite: false, fog: false,
+  uniforms: {
+    top: { value: new THREE.Color(0x16224d) }, mid: { value: new THREE.Color(0x4b5fa5) },
+    horizon: { value: new THREE.Color(0xf6b38c) }, sun: { value: sunDir },
+  },
+  vertexShader: `varying vec3 vDir; void main(){ vDir = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+  fragmentShader: `uniform vec3 top, mid, horizon, sun; varying vec3 vDir;
+    void main(){
+      vec3 d = normalize(vDir); float h = max(d.y, 0.0);
+      vec3 c = mix(horizon, mid, smoothstep(0.0, 0.28, h));
+      c = mix(c, top, smoothstep(0.22, 0.8, h));
+      float s = max(dot(d, sun), 0.0);
+      c += vec3(1.0, .62, .4) * pow(s, 10.0) * .45 + vec3(1.0, .92, .8) * smoothstep(.9986, .9994, s);
+      gl_FragColor = vec4(c, 1.0);
+      #include <colorspace_fragment>
+    }`,
+})));
+
+scene.add(new THREE.HemisphereLight(0x8fa8e8, 0x3a3f66, 1.15));
+const sun = new THREE.DirectionalLight(0xffae78, 2.7);
+sun.position.copy(sunDir).multiplyScalar(45);
+sun.castShadow = true;
+sun.shadow.mapSize.set(coarse ? 1024 : 2048, coarse ? 1024 : 2048);
+Object.assign(sun.shadow.camera, { left: -36, right: 36, top: 16, bottom: -16, near: 1, far: 110 });
+sun.shadow.bias = -0.0005;
+sun.shadow.normalBias = 0.03;
+scene.add(sun);
+
+// 바닥: 그림을 그릴 수 있는 캔버스. 굴러간 자리는 풀색으로 칠한다
+const FIELD = 25, GPX = 1024, PPU = GPX / (FIELD * 2);
+const SNOW = '#eef2fa', GRASS = '#6f8552';
+const gcv = document.createElement('canvas');
+gcv.width = gcv.height = GPX;
+const gctx = gcv.getContext('2d', { willReadFrequently: true });
+const groundTex = new THREE.CanvasTexture(gcv);
+groundTex.colorSpace = THREE.SRGBColorSpace;
+groundTex.anisotropy = 4;
+function paintSnow() {
+  gctx.fillStyle = SNOW;
+  gctx.fillRect(0, 0, GPX, GPX);
+  for (let i = 0; i < 9000; i++) {
+    gctx.fillStyle = rand() < .5 ? 'rgba(160,182,228,.22)' : 'rgba(255,255,255,.7)';
+    const s = 1 + rand() * 3;
+    gctx.fillRect(rand() * GPX, rand() * GPX, s, s);
+  }
+  groundTex.needsUpdate = true;
+}
+paintSnow();
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(FIELD * 2, FIELD * 2), new THREE.MeshStandardMaterial({ map: groundTex, roughness: 1 }));
+ground.rotation.x = -Math.PI / 2;
+ground.receiveShadow = true;
+scene.add(ground);
+const outer = new THREE.Mesh(new THREE.CircleGeometry(220, 48), new THREE.MeshStandardMaterial({ color: SNOW, roughness: 1 }));
+outer.rotation.x = -Math.PI / 2;
+outer.position.y = -0.02;
+outer.receiveShadow = true;
+scene.add(outer);
+
+const toPx = (x, z) => [(x + FIELD) * PPU, (z + FIELD) * PPU];
+function isFresh(x, z) {
+  const [px, py] = toPx(x, z);
+  const d = gctx.getImageData(Math.max(0, Math.min(GPX - 1, px | 0)), Math.max(0, Math.min(GPX - 1, py | 0)), 1, 1).data;
+  return d[1] > 190; // 눈(초록 채널 ≈ 240)과 풀(≈ 133) 구분
+}
+function paintTrail(x, z, r) {
+  const [px, py] = toPx(x, z);
+  gctx.fillStyle = GRASS;
+  gctx.beginPath();
+  gctx.arc(px, py, r * 0.72 * PPU, 0, TAU);
+  gctx.fill();
+  groundTex.needsUpdate = true;
+}
+
+// 멀리 둘러선 전나무
+{
+  const mat = new THREE.MeshStandardMaterial({ color: 0x24384a, roughness: 1 });
+  const g1 = new THREE.ConeGeometry(2.2, 5, 8), g2 = new THREE.ConeGeometry(1.6, 4, 8);
+  for (let i = 0; i < 22; i++) {
+    const a = i / 22 * TAU + rand() * .2, d = 34 + rand() * 14, s = .7 + rand() * .8;
+    const tree = new THREE.Group();
+    const lo = new THREE.Mesh(g1, mat), hi = new THREE.Mesh(g2, mat);
+    lo.position.y = 2.5; hi.position.y = 5;
+    tree.add(lo, hi);
+    tree.scale.setScalar(s);
+    tree.position.set(Math.cos(a) * d, 0, Math.sin(a) * d);
+    scene.add(tree);
+  }
+}
+
+// ---------- 눈덩이 ----------
+const ballTex = (() => {
+  const c = document.createElement('canvas'); c.width = 256; c.height = 128;
+  const x = c.getContext('2d');
+  x.fillStyle = '#f5f8fe'; x.fillRect(0, 0, 256, 128);
+  for (let i = 0; i < 520; i++) {
+    x.fillStyle = `rgba(${150 + rand() * 40 | 0},${172 + rand() * 40 | 0},232,${.12 + rand() * .25})`;
+    x.beginPath(); x.arc(rand() * 256, rand() * 128, 1 + rand() * 4, 0, TAU); x.fill();
+  }
+  const tx = new THREE.CanvasTexture(c); tx.colorSpace = THREE.SRGBColorSpace; return tx;
+})();
+const ballGeo = new THREE.SphereGeometry(1, 48, 32);
+{ // 살짝 울퉁불퉁하게. 법선은 구 그대로 둬서 이음매가 안 보이게
+  const p = ballGeo.attributes.position, v = new V3();
+  for (let i = 0; i < p.count; i++) {
+    v.fromBufferAttribute(p, i);
+    v.multiplyScalar(1 + 0.035 * (Math.sin(v.x * 5.1 + 1) * Math.sin(v.y * 4.3) + Math.sin(v.z * 6.7 + 2) * .6));
+    p.setXYZ(i, v.x, v.y, v.z);
+  }
+}
+const snowMat = new THREE.MeshStandardMaterial({ map: ballTex, roughness: .95 });
+function makeBall(r) {
+  const m = new THREE.Mesh(ballGeo, snowMat);
+  m.castShadow = m.receiveShadow = true;
+  setR(m, r);
+  return m;
+}
+function setR(m, r) { m.userData.r = r; m.scale.setScalar(r); m.position.y = r; }
+
+const START_R = 0.35, MAX_R = 1.8, GROW = 0.02, OLD_SNOW = 0.12;
+const snowman = new THREE.Group();
+scene.add(snowman);
+const home = new V3(); // 내가 눈사람을 쌓는 자리. 함께 놀 때는 다른 사람 자리와 겹치지 않게 고른다
+const inField = v => Math.max(-FIELD + 2, Math.min(FIELD - 2, v));
+const stack = []; // { mesh, r, y }
+let ball = null, stage = 'roll', busy = false, moreChosen = false;
+
+function spawnBall(r = START_R, x, z) {
+  if (ball) scene.remove(ball);
+  ball = makeBall(r);
+  if (x === undefined) {
+    const a = rand() * TAU, d = 6 + rand() * 6;
+    x = inField(home.x + Math.cos(a) * d); z = inField(home.z + Math.sin(a) * d);
+  }
+  ball.position.x = x; ball.position.z = z;
+  ball.visible = stage === 'roll';
+  scene.add(ball);
+  updateSize();
+}
+function updateSize() {
+  $('#size').textContent = ball ? `${(ball.userData.r * 2).toFixed(1)} m` : '–';
+}
+const snowmanHeight = () => stack.length ? stack.at(-1).y + stack.at(-1).r : 1;
+
+// ---------- 입력 ----------
+const keys = {}, joy = { x: 0, y: 0 };
+const MOVE_KEYS = ['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'];
+addEventListener('keydown', e => {
+  if (e.target.closest?.('input') || !$('#enter').hidden) return; // 닉네임을 칠 때는 굴리지 않는다
+  const k = e.key.toLowerCase();
+  if (MOVE_KEYS.includes(k)) { keys[k] = true; e.preventDefault(); }
+  if (e.code === 'Space' && stage === 'roll') { e.preventDefault(); if (!e.repeat) stackBall(); }
+});
+addEventListener('keyup', e => { keys[e.key.toLowerCase()] = false; });
+addEventListener('blur', () => { for (const k in keys) keys[k] = false; });
+
+const joyEl = $('#joy'), knob = joyEl.querySelector('.knob');
+let joyId = null;
+function joyMove(e) {
+  const b = joyEl.getBoundingClientRect(), R = b.width / 2 - 10;
+  let dx = e.clientX - (b.left + b.width / 2), dy = e.clientY - (b.top + b.height / 2);
+  const l = Math.hypot(dx, dy);
+  if (l > R) { dx *= R / l; dy *= R / l; }
+  knob.style.transform = `translate(${dx}px, ${dy}px)`;
+  joy.x = dx / R; joy.y = -dy / R;
+}
+joyEl.addEventListener('pointerdown', e => { joyId = e.pointerId; joyEl.setPointerCapture(joyId); joyMove(e); e.stopPropagation(); });
+joyEl.addEventListener('pointermove', e => { if (e.pointerId === joyId) joyMove(e); });
+const joyEnd = e => { if (e.pointerId !== joyId) return; joyId = null; joy.x = joy.y = 0; knob.style.transform = ''; };
+joyEl.addEventListener('pointerup', joyEnd);
+joyEl.addEventListener('pointercancel', joyEnd);
+
+// ---------- 굴리기 ----------
+const fwd = new V3(), right = new V3(), move = new V3(), vel = new V3(), dir = new V3(), axis = new V3(), UP = new V3(0, 1, 0), q = new THREE.Quaternion();
+function updateRoll(dt) {
+  if (!ball || busy || stage !== 'roll') return;
+  const on = k => keys[k] ? 1 : 0;
+  const ix = on('d') + on('arrowright') - on('a') - on('arrowleft') + joy.x;
+  const iy = on('w') + on('arrowup') - on('s') - on('arrowdown') + joy.y;
+  // 화면 기준: 카메라가 보는 쪽이 앞
+  camera.getWorldDirection(fwd); fwd.y = 0; fwd.normalize();
+  right.crossVectors(fwd, UP);
+  move.copy(fwd).multiplyScalar(iy).addScaledVector(right, ix);
+  if (move.lengthSq() > 1) move.normalize();
+  const r = ball.userData.r;
+  vel.lerp(move.multiplyScalar(4.4 / (1 + r * .35)), 1 - Math.exp(-8 * dt));
+  const step = vel.length() * dt;
+  if (step < 1e-4) return;
+  dir.copy(vel).normalize();
+
+  // 앞쪽 가장자리가 닿는 곳이 새 눈인지 확인
+  const fresh = isFresh(ball.position.x + dir.x * (r * .8 + .05), ball.position.z + dir.z * (r * .8 + .05));
+  const p = ball.position;
+  p.addScaledVector(vel, dt);
+  const lim = FIELD - r - .2;
+  p.x = Math.max(-lim, Math.min(lim, p.x));
+  p.z = Math.max(-lim, Math.min(lim, p.z));
+  const pushOut = (cx, cz, R) => {
+    const dx = p.x - cx, dz = p.z - cz, d = Math.hypot(dx, dz);
+    if (d >= R) return;
+    if (d < 1e-3) { p.x = cx + R; return; }
+    p.x = cx + dx / d * R; p.z = cz + dz / d * R;
+  };
+  if (stack.length) pushOut(home.x, home.z, stack[0].r + r + .1); // 내 눈사람 자리는 비켜 간다
+  for (const g of ghosts.values()) if (g.stack) pushOut(g.stack.g.position.x, g.stack.g.position.z, g.stack.base + r + .1); // 다른 사람이 쌓는 자리도
+  axis.crossVectors(UP, dir).normalize();
+  ball.quaternion.premultiply(q.setFromAxisAngle(axis, step / r));
+  // 굴린 거리만큼 넓이(r²)가 늘어난다
+  setR(ball, Math.min(MAX_R, Math.sqrt(r * r + GROW * step * (fresh ? 1 : OLD_SNOW))));
+  paintTrail(p.x, p.z, ball.userData.r);
+  updateSize();
+}
+
+// ---------- 간단한 트윈 ----------
+const tweens = [];
+function tween(dur, fn, done) { tweens.push({ dur, t: 0, fn, done }); }
+function runTweens(dt) {
+  for (let i = tweens.length - 1; i >= 0; i--) {
+    const w = tweens[i];
+    w.t = Math.min(w.t + dt, w.dur);
+    w.fn(w.t / w.dur);
+    if (w.t >= w.dur) { tweens.splice(i, 1); w.done?.(); }
+  }
+}
+
+// ---------- 쌓기 / 되돌리기 ----------
+function stackBall() {
+  if (busy) return;
+  if (stack.length >= 3 || !ball) return setHint('full', true);
+  const r = ball.userData.r, top = stack.at(-1);
+  if (r < .5) return setHint('tooSmall', true);
+  if (top && r >= top.r * .97) return setHint('tooBig', true);
+  const y = top ? top.y + (top.r + r) * .82 : r;
+  const m = ball, from = m.position.clone(), to = new V3(home.x, y, home.z);
+  ball = null; busy = true; vel.set(0, 0, 0);
+  tween(.7, k => {
+    m.position.lerpVectors(from, to, ease(k));
+    m.position.y += Math.sin(k * Math.PI) * 2;
+  }, () => {
+    snowman.add(m);
+    m.position.set(0, y, 0);
+    stack.push({ mesh: m, r, y });
+    busy = false;
+    afterStackChange();
+    if (stack.length === 3) goStage('decorate');
+    else spawnBall();
+  });
+}
+function popTop() {
+  if (busy || !stack.length) return;
+  const s = stack.pop();
+  snowman.remove(s.mesh);
+  if (ball) scene.remove(ball);
+  // 카메라 쪽 옆자리에 내려놓고 다시 굴릴 수 있게
+  const a = Math.atan2(camera.position.x - home.x, camera.position.z - home.z) + .6, d = (stack[0]?.r ?? 0) + s.r + 1.2;
+  ball = s.mesh;
+  setR(ball, s.r);
+  ball.position.x = inField(home.x + Math.sin(a) * d); ball.position.z = inField(home.z + Math.cos(a) * d);
+  scene.add(ball);
+  if (stack.length < 2) moreChosen = false;
+  afterStackChange();
+  updateSize();
+}
+function rollHint() {
+  return ['start', 'next', moreChosen ? 'third' : 'choose', 'full'][stack.length];
+}
+function afterStackChange() {
+  rebuildDecor();
+  $('#choice').hidden = !(stack.length === 2 && !moreChosen);
+  $('#undoBtn').disabled = !stack.length;
+  $('#stackBtn').disabled = stack.length >= 3;
+  document.querySelectorAll('[role=tab]').forEach(b => {
+    if (b.dataset.stage !== 'roll') b.setAttribute('aria-disabled', String(stack.length < 2));
+  });
+  if (stage === 'roll') setHint(rollHint());
+}
+function resetAll() {
+  stack.forEach(s => snowman.remove(s.mesh));
+  stack.length = 0;
+  moreChosen = false;
+  for (const k in SLOTS) decor[k] = 'none';
+  decorSlot = 'eyes';
+  renderDecorUI();
+  paintSnow();
+  goStage('roll');
+  spawnBall(START_R, home.x, inField(home.z + 6));
+  afterStackChange();
+}
+
+// ---------- 꾸미기 ----------
+const HAT_COLORS = [['black', '#2b2830'], ['red', '#d8333a'], ['navy', '#2f4a8a'], ['green', '#3f7d4f']];
+const SCARF_COLORS = [['red', '#d8333a'], ['yellow', '#f2b632'], ['blue', '#3d6fd1'], ['green', '#3f7d4f']];
+// 꾸밀 곳마다 고를 수 있는 모양. 첫 번째가 기본값
+const SLOTS = {
+  eyes: ['coal', 'button', 'pebble', 'cap'],
+  nose: ['carrot', 'rudolph', 'tangerine', 'pinecone'],
+  mouth: ['smile'],
+  hat: ['top', 'beanie', 'santa', 'antlers', 'bucket'],
+  scarf: ['knit'],
+  buttons: ['coal'],
+  arms: ['stick'],
+};
+const decor = { hatColor: HAT_COLORS[0][1], scarfColor: SCARF_COLORS[0][1] };
+for (const k in SLOTS) decor[k] = 'none';
+let decorSlot = 'eyes';
+const buttonMat = new THREE.MeshStandardMaterial({ color: 0xd9a441, roughness: .45 });
+const pebbleMat = new THREE.MeshStandardMaterial({ color: 0x858fa0, roughness: .95 });
+const capMat = new THREE.MeshStandardMaterial({ color: 0xc8323a, roughness: .35, metalness: .6 });
+const redNoseMat = new THREE.MeshStandardMaterial({ color: 0xd4202a, emissive: 0xff2a14, emissiveIntensity: .8, roughness: .35 });
+const tangerineMat = new THREE.MeshStandardMaterial({ color: 0xf39224, roughness: .7 });
+const leafMat = new THREE.MeshStandardMaterial({ color: 0x4f8a3c, roughness: .8 });
+const pineMat = new THREE.MeshStandardMaterial({ color: 0x7a5232, roughness: .9, flatShading: true });
+const antlerMat = new THREE.MeshStandardMaterial({ color: 0x8a5a3b, roughness: .85 });
+const headbandMat = new THREE.MeshStandardMaterial({ color: 0x4a2f22, roughness: .7 });
+const coalMat = new THREE.MeshStandardMaterial({ color: 0x2a2730, roughness: .85 });
+const carrotMat = new THREE.MeshStandardMaterial({ color: 0xf07a1a, roughness: .6 });
+const woodMat = new THREE.MeshStandardMaterial({ color: 0x6b4a33, roughness: .9 });
+const bandMat = new THREE.MeshStandardMaterial({ color: 0xf3e6d0, roughness: .8 });
+const hatMat = new THREE.MeshStandardMaterial({ roughness: .7 });
+const scarfMat = new THREE.MeshStandardMaterial({ roughness: .9 });
+const decorGroup = new THREE.Group();
+snowman.add(decorGroup);
+let armPivots = [];
+
+function part(geo, mat, parent = decorGroup) {
+  const m = new THREE.Mesh(geo, mat);
+  m.castShadow = true;
+  parent.add(m);
+  return m;
+}
+function rebuildDecor() {
+  decorGroup.traverse(o => o.geometry?.dispose());
+  decorGroup.clear();
+  hatMat.color.set(decor.hatColor);
+  scarfMat.color.set(decor.scarfColor);
+  armPivots = buildDecor(decorGroup, stack, decor, hatMat, scarfMat);
+}
+// 눈덩이 목록(st)과 소품 설정(d)으로 parent에 소품을 붙이고, 흔들 팔을 돌려준다
+function buildDecor(parent, st, d, hatM, scarfM) {
+  const arms = [];
+  if (st.length < 2) return arms;
+  const P = (geo, mat, par = parent) => part(geo, mat, par);
+  const v = k => d[k] === true ? SLOTS[k][0] : (d[k] || 'none'); // 예전에 저장한 true/false 값도 읽는다
+  // 맨 위가 머리, 그 아래가 몸통
+  const H = st.at(-1), B = st.at(-2), hr = H.r, br = B.r;
+  const hc = new V3(0, H.y, 0);
+  const onHead = (x, y, z, s = 1) => new V3(x, y, z).normalize().multiplyScalar(hr * s).add(hc);
+  // 납작한 물건은 머리 표면에 딱 붙게 바깥을 향해 세운다
+  const stick = (o, pos) => { o.position.copy(pos); o.quaternion.setFromUnitVectors(UP, pos.clone().sub(hc).normalize()); return o; };
+
+  for (const sx of [-1, 1]) {
+    const pos = onHead(sx * .36, .28, .89, .98);
+    switch (v('eyes')) {
+      case 'coal': P(new THREE.SphereGeometry(hr * .09, 12, 8), coalMat).position.copy(pos); break;
+      case 'button': {
+        const g = new THREE.Group();
+        P(new THREE.CylinderGeometry(hr * .12, hr * .12, hr * .045, 24), buttonMat, g);
+        for (const [hx, hz] of [[1, 1], [1, -1], [-1, 1], [-1, -1]])
+          P(new THREE.SphereGeometry(hr * .018, 6, 4), coalMat, g).position.set(hx * hr * .035, hr * .022, hz * hr * .035);
+        parent.add(stick(g, pos));
+        break;
+      }
+      case 'pebble': stick(P(new THREE.SphereGeometry(hr * (sx > 0 ? .1 : .085), 10, 8), pebbleMat), pos).scale.set(1, .55, 1.15); break;
+      case 'cap': stick(P(new THREE.CylinderGeometry(hr * .11, hr * .115, hr * .06, 14), capMat), pos); break; // 각진 테두리가 병뚜껑 주름
+    }
+  }
+  const nosePos = k => new V3(0, H.y + hr * .02, hr * k);
+  switch (v('nose')) {
+    case 'carrot': {
+      const n = P(new THREE.ConeGeometry(hr * .12, hr * .65, 14), carrotMat);
+      n.rotation.x = Math.PI / 2;
+      n.position.copy(nosePos(1.27));
+      break;
+    }
+    case 'rudolph': P(new THREE.SphereGeometry(hr * .15, 20, 14), redNoseMat).position.copy(nosePos(1.08)); break;
+    case 'tangerine': {
+      const n = P(new THREE.SphereGeometry(hr * .17, 20, 14), tangerineMat);
+      n.position.copy(nosePos(1.1)); n.scale.set(1, .85, 1);
+      P(new THREE.SphereGeometry(hr * .04, 8, 6), leafMat).position.copy(nosePos(1.12)).add(new V3(0, hr * .15, 0));
+      break;
+    }
+    case 'pinecone': {
+      const n = P(new THREE.DodecahedronGeometry(hr * .13), pineMat);
+      n.position.copy(nosePos(1.15)); n.scale.set(.8, .8, 1.5);
+      break;
+    }
+  }
+  if (v('mouth') !== 'none') for (let i = -2; i <= 2; i++) {
+    const x = i * .16, y = -.32 + .035 * i * i;
+    P(new THREE.SphereGeometry(hr * .05, 10, 6), coalMat).position.copy(onHead(x, y, Math.sqrt(1 - x * x - y * y), .99));
+  }
+  const hatStyle = v('hat');
+  if (hatStyle !== 'none') {
+    const hat = new THREE.Group();
+    const flat = m => { m.rotation.x = Math.PI / 2; return m; }; // 도넛 모양을 눕힌다
+    if (hatStyle === 'top') {
+      P(new THREE.CylinderGeometry(hr * .95, hr * .95, hr * .07, 32), hatM, hat);
+      P(new THREE.CylinderGeometry(hr * .58, hr * .62, hr * .85, 32), hatM, hat).position.y = hr * .46;
+      P(new THREE.CylinderGeometry(hr * .63, hr * .63, hr * .16, 32), bandMat, hat).position.y = hr * .14;
+      hat.position.set(0, H.y + hr * .82, 0);
+      hat.rotation.set(-.08, 0, -.12);
+    } else if (hatStyle === 'beanie') {
+      P(new THREE.SphereGeometry(hr * .98, 32, 16, 0, TAU, 0, Math.PI / 2), hatM, hat);
+      flat(P(new THREE.TorusGeometry(hr * .97, hr * .11, 10, 40), hatM, hat));
+      P(new THREE.SphereGeometry(hr * .26, 16, 12), bandMat, hat).position.y = hr * 1.1;
+      hat.position.set(0, H.y + hr * .35, 0);
+      hat.rotation.set(-.1, 0, .08);
+    } else if (hatStyle === 'santa') {
+      const h = hr * 1.5, droop = new THREE.Group();
+      P(new THREE.ConeGeometry(hr * .95, h, 32), hatM, droop).position.y = h / 2;
+      P(new THREE.SphereGeometry(hr * .2, 16, 12), bandMat, droop).position.y = h;
+      droop.rotation.z = -.35;
+      hat.add(droop);
+      flat(P(new THREE.TorusGeometry(hr * .97, hr * .15, 10, 40), bandMat, hat));
+      hat.position.set(0, H.y + hr * .35, 0);
+    } else if (hatStyle === 'antlers') {
+      P(new THREE.TorusGeometry(hr, hr * .045, 8, 32, Math.PI), headbandMat, hat); // 귀 위로 넘어가는 머리띠
+      for (const sx of [-1, 1]) {
+        const a = new THREE.Group();
+        a.position.set(sx * hr * .5, hr * .86, 0);
+        a.rotation.z = -sx * .4;
+        P(new THREE.CylinderGeometry(hr * .04, hr * .06, hr * .75, 8), antlerMat, a).position.y = hr * .37;
+        const t1 = P(new THREE.CylinderGeometry(hr * .03, hr * .04, hr * .35, 6), antlerMat, a);
+        t1.position.set(sx * hr * .12, hr * .35, 0); t1.rotation.z = -sx;
+        const t2 = P(new THREE.CylinderGeometry(hr * .03, hr * .04, hr * .3, 6), antlerMat, a);
+        t2.position.set(-sx * hr * .08, hr * .6, 0); t2.rotation.z = sx * .8;
+        hat.add(a);
+      }
+      hat.position.set(0, H.y, 0);
+    } else if (hatStyle === 'bucket') {
+      P(new THREE.CylinderGeometry(hr * .58, hr * .78, hr * .8, 28), hatM, hat);
+      flat(P(new THREE.TorusGeometry(hr * .78, hr * .04, 6, 32), hatM, hat)).position.y = -hr * .4;
+      hat.position.set(0, H.y + hr * 1.08, 0);
+      hat.rotation.set(0, 0, .18);
+    }
+    parent.add(hat);
+  }
+  if (v('scarf') !== 'none') { // 머리와 몸통 사이
+    const yJ = H.y - hr * .78, dy = yJ - B.y;
+    const tube = hr * .17;
+    const ring = Math.max(Math.sqrt(1 - .78 * .78) * hr, Math.abs(dy) < br ? Math.sqrt(br * br - dy * dy) : 0) + tube * .3;
+    const s = P(new THREE.TorusGeometry(ring, tube, 12, 40), scarfM);
+    s.rotation.x = Math.PI / 2; s.position.y = yJ;
+    const tail = P(new THREE.BoxGeometry(hr * .32, hr * 1.0, hr * .1), scarfM);
+    tail.position.set(ring * .4, yJ - hr * .45, ring * .92 + tube * .6);
+    tail.rotation.set(-.35, 0, .12);
+  }
+  if (v('buttons') !== 'none') for (const yy of [.42, .12, -.18])
+    P(new THREE.SphereGeometry(br * .075, 10, 8), coalMat).position.set(0, B.y + yy * br, Math.sqrt(1 - yy * yy) * br * .99);
+  if (v('arms') !== 'none') for (const sx of [-1, 1]) {
+    const pivot = new THREE.Group(), len = .8 + br * .6;
+    pivot.position.set(sx * br * .9, B.y + br * .25, 0);
+    const stick = P(new THREE.CylinderGeometry(.035, .05, len, 6), woodMat, pivot);
+    stick.rotation.z = -sx * Math.PI / 2; stick.position.x = sx * len / 2;
+    const twig = P(new THREE.CylinderGeometry(.02, .03, .32, 5), woodMat, pivot);
+    twig.rotation.z = -sx * .5; twig.position.set(sx * (len * .72 + .07), .13, 0);
+    pivot.userData = { sx, base: sx * .45 };
+    pivot.rotation.z = pivot.userData.base;
+    parent.add(pivot);
+    arms.push(pivot);
+  }
+  return arms;
+}
+
+// ---------- 완성한 눈사람 친구들: 저장해 두고 눈밭을 계속 뛰어다니게 ----------
+const FRIENDS_KEY = 'snowman-friends', MAX_FRIENDS = 6, MAX_PER_USER = 6, MAX_RENDER = 40;
+const friends = []; // { g, arms, data, st, key, by, label }
+const cleanNick = v => typeof v === 'string' ? v.replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 12) : '';
+const okNum = v => typeof v === 'number' && isFinite(v) && v > 0 && v < 10;
+// 저장된 것이든 다른 사람이 보낸 것이든, 모양이 맞는 눈사람만 그린다
+const validSnowman = d => !!d && Array.isArray(d.balls) && d.balls.length >= 2 && d.balls.length <= 3
+  && d.balls.every(b => okNum(b?.r) && okNum(b?.y)) && !!d.decor && typeof d.decor === 'object';
+function buildSnowman(data) {
+  const g = new THREE.Group();
+  for (const b of data.balls) {
+    const m = makeBall(b.r);
+    m.position.y = b.y;
+    m.rotation.set(rand() * TAU, rand() * TAU, 0);
+    g.add(m);
+  }
+  const mat = c => new THREE.MeshStandardMaterial({ color: c, roughness: .8 });
+  return { g, arms: buildDecor(g, data.balls, data.decor, mat(data.decor.hatColor), mat(data.decor.scarfColor)) };
+}
+// 다른 사람이 보낸 소품 설정은 아는 모양과 색만 남긴다
+function cleanDecor(d) {
+  const out = {};
+  for (const k in SLOTS) out[k] = SLOTS[k].includes(d?.[k]) ? d[k] : 'none';
+  for (const k of ['hatColor', 'scarfColor']) out[k] = typeof d?.[k] === 'string' && /^#[0-9a-f]{6}$/i.test(d[k]) ? d[k] : '#d8333a';
+  return out;
+}
+function addFriend(data, x, z, ry = 0, meta = {}) {
+  const { g, arms } = buildSnowman(data);
+  if (x === undefined) { const a = rand() * TAU, d = 6 + rand() * 12; x = Math.cos(a) * d; z = Math.sin(a) * d; }
+  g.position.set(x, 0, z);
+  g.rotation.y = ry;
+  scene.add(g);
+  const f = { g, arms, data, st: { t: rand() * 2, target: null, minD: 5, maxD: 21 }, key: meta.key, by: meta.by, label: null };
+  if (meta.nick) f.label = makeLabel(meta.nick, meta.mine);
+  g.userData.friend = f;
+  friends.push(f);
+  if (friends.length > (db ? MAX_RENDER : MAX_FRIENDS)) removeFriend(friends[0]); // 오래된 친구부터 떠난다
+}
+function removeFriend(f) {
+  if (f === selected) select(null);
+  scene.remove(f.g);
+  f.g.traverse(o => { if (o.geometry && o.geometry !== ballGeo) o.geometry.dispose(); });
+  f.label?.remove();
+  friends.splice(friends.indexOf(f), 1);
+}
+const labelsEl = $('#labels');
+function makeLabel(text, mine) {
+  const el = document.createElement('span');
+  el.className = mine ? 'tag mine' : 'tag';
+  el.textContent = text;
+  labelsEl.appendChild(el);
+  return el;
+}
+const labelV = new V3();
+function placeLabel(el, x, y, z, lift = 0) {
+  labelV.set(x, y, z).project(camera);
+  const off = labelV.z > 1 || Math.abs(labelV.x) > 1.2 || Math.abs(labelV.y) > 1.2;
+  el.style.visibility = off ? 'hidden' : '';
+  if (!off) el.style.transform = `translate(${(labelV.x + 1) / 2 * innerWidth}px, ${(1 - labelV.y) / 2 * innerHeight}px) translate(-50%, calc(-100% - ${lift}px))`;
+}
+function updateLabels() {
+  for (const f of friends) {
+    if (!f.label) continue;
+    const p = f.g.position, top = f.data.balls.at(-1);
+    placeLabel(f.label, p.x, p.y + top.y + top.r * 1.9 + .3, p.z);
+  }
+}
+function saveFriends() {
+  try { localStorage.setItem(FRIENDS_KEY, JSON.stringify(friends.map(f => f.data))); } catch {}
+}
+function loadFriends() {
+  let list = [];
+  try { list = JSON.parse(localStorage.getItem(FRIENDS_KEY)) || []; } catch {}
+  if (!Array.isArray(list)) return;
+  for (const d of list.slice(-MAX_FRIENDS)) if (validSnowman(d)) addFriend(d, undefined, undefined, 0, { nick: cleanNick(d.nick), mine: true });
+}
+function updateFriends(dt) {
+  for (const f of friends) {
+    f.st.t += dt;
+    if (f === drag?.f && drag.moved) { // 들어 올리면 팔을 버둥거린다
+      f.g.position.y += (.6 - f.g.position.y) * Math.min(1, 10 * dt);
+      f.g.scale.set(1, 1, 1);
+      f.arms.forEach(a => { a.rotation.z = a.userData.sx * (1.05 + Math.sin(elapsed * 14) * .45); });
+      continue;
+    }
+    if (f === selected) { // 고른 동안은 제자리에 멈춘다
+      f.g.position.y = Math.max(0, f.g.position.y - 3 * dt);
+      f.g.scale.set(1, 1, 1);
+      f.arms.forEach(a => { a.rotation.z = a.userData.base; });
+      continue;
+    }
+    if (ball?.visible) { // 굴러오는 눈덩이는 피해 간다
+      const p = f.g.position, dx = p.x - ball.position.x, dz = p.z - ball.position.z, d = Math.hypot(dx, dz) || 1e-3;
+      if (d < ball.userData.r + f.data.balls[0].r + .6) {
+        let tx = p.x + dx / d * 5, tz = p.z + dz / d * 5;
+        const l = Math.hypot(tx, tz);
+        if (l > 21) { tx *= 21 / l; tz *= 21 / l; }
+        f.st.target = { x: tx, z: tz };
+      }
+    }
+    // shortcut: 친구끼리, 그리고 눈사람 자리와는 부딪힘 처리를 안 해서 겹쳐 지나갈 수 있음. 겹침이 거슬리면 그때 추가
+    hop(f.g, f.arms, f.st, dt);
+  }
+}
+// 꾸미기 패널: 위 줄은 꾸밀 곳, 아래 줄은 그곳의 모양(과 색)
+function btn(cls, id, label, onclick, attrs = {}) {
+  const b = document.createElement('button');
+  b.className = cls; b.dataset.id = id; b.textContent = label; b.onclick = onclick;
+  for (const k in attrs) b.setAttribute(k, attrs[k]);
+  return b;
+}
+function renderDecorUI() {
+  const focused = document.activeElement?.dataset?.id; // 다시 그려도 키보드 초점 유지
+  const pick = (k, val) => { decor[k] = val; renderDecorUI(); rebuildDecor(); };
+  $('#slots').replaceChildren(...Object.keys(SLOTS).map(k => btn('slot', `slot-${k}`, t(k), () => { decorSlot = k; renderDecorUI(); },
+    { role: 'tab', 'aria-selected': String(k === decorSlot), 'data-on': String(decor[k] !== 'none') })));
+  const opts = ['none', ...SLOTS[decorSlot]].map(o => btn('b chip', `opt-${o}`, t(`o_${o}`), () => {
+    if (decorSlot === 'hat' && o === 'santa' && decor.hat !== 'santa') decor.hatColor = HAT_COLORS[1][1]; // 산타 모자는 빨강으로 시작
+    pick(decorSlot, o);
+  }, { role: 'radio', 'aria-checked': String(decor[decorSlot] === o) }));
+  const colorKey = decorSlot === 'scarf' ? 'scarfColor' : decorSlot === 'hat' && decor.hat !== 'antlers' ? 'hatColor' : null;
+  if (colorKey) {
+    const g = document.createElement('div');
+    g.className = 'swatches';
+    g.setAttribute('role', 'radiogroup');
+    g.setAttribute('aria-label', t(colorKey));
+    for (const [name, hex] of colorKey === 'hatColor' ? HAT_COLORS : SCARF_COLORS) {
+      const s = btn('swatch', `sw-${hex}`, '', () => { // 색을 고르면 아직 없던 소품도 단다
+        if (decor[decorSlot] === 'none') decor[decorSlot] = SLOTS[decorSlot][0];
+        pick(colorKey, hex);
+      }, { role: 'radio', 'aria-checked': String(decor[colorKey] === hex), 'aria-label': t(name) });
+      s.style.background = hex;
+      g.appendChild(s);
+    }
+    opts.push(g);
+  }
+  $('#opts').replaceChildren(...opts);
+  if (focused) document.querySelector(`[data-id="${focused}"]`)?.focus();
+}
+
+// ---------- 단계 ----------
+let anim = null, camTween = false, autoRotate = false;
+function goStage(s) {
+  if (s !== 'roll' && stack.length < 2) return setHint('need2', true);
+  stage = s;
+  document.querySelectorAll('[role=tab]').forEach(b => b.setAttribute('aria-selected', String(b.dataset.stage === s)));
+  document.querySelectorAll('[data-panel]').forEach(p => { p.hidden = p.dataset.panel !== s; });
+  joyEl.hidden = !(coarse && s === 'roll');
+  placeJoy();
+  if (ball) ball.visible = s === 'roll';
+  controls.autoRotate = s === 'view' && autoRotate;
+  anim = null;
+  snowman.position.copy(home); snowman.rotation.set(0, 0, 0); snowman.scale.set(1, 1, 1);
+  armPivots.forEach(p => { p.rotation.z = p.userData.base; });
+  if (s === 'roll') setHint(rollHint());
+  if (s === 'decorate') { setHint('decorate'); faceFront(); }
+  if (s === 'view') { setHint('view'); anim = { phase: 'spin', t: 0 }; }
+}
+function faceFront() { // 꾸밀 때는 얼굴이 보이게 정면으로
+  const h = snowmanHeight(), tgt = new V3(home.x, h * .55, home.z);
+  const fromC = camera.position.clone(), fromT = controls.target.clone();
+  const toC = new V3(home.x, h * .7 + 1.2, home.z + h * 1.6 + 5);
+  camTween = true;
+  tween(.9, k => {
+    camera.position.lerpVectors(fromC, toC, ease(k));
+    controls.target.lerpVectors(fromT, tgt, ease(k));
+  }, () => { camTween = false; });
+}
+document.querySelectorAll('[role=tab]').forEach(b => b.onclick = () => goStage(b.dataset.stage));
+$('#stackBtn').onclick = stackBall;
+$('#undoBtn').onclick = popTop;
+$('#resetBtn').onclick = resetAll;
+$('#againBtn').onclick = () => { // 완성한 눈사람은 친구로 남겨 두고 새로 시작
+  const item = { id: Math.random().toString(36).slice(2, 10), balls: stack.map(s => ({ r: s.r, y: s.y })), decor: { ...decor }, nick, at: Date.now() };
+  addFriend(item, snowman.position.x, snowman.position.z, snowman.rotation.y, { key: db ? `${myId}:${item.id}` : undefined, by: myId, nick, mine: true });
+  if (db) saveMine([...myItems, item].slice(-MAX_PER_USER));
+  else saveFriends();
+  resetAll();
+  setHint('saved', true);
+};
+$('#finishBtn').onclick = () => goStage('decorate');
+$('#moreBtn').onclick = () => { moreChosen = true; afterStackChange(); };
+$('#doneBtn').onclick = () => goStage('view');
+$('#autoBtn').onclick = () => {
+  autoRotate = !autoRotate;
+  $('#autoBtn').setAttribute('aria-pressed', String(autoRotate));
+  controls.autoRotate = stage === 'view' && autoRotate;
+};
+
+// ---------- 완성 연출: 한 바퀴 돌며 인사, 그다음 통통 튀며 돌아다니기 ----------
+const wave = (time, amp = .45) => armPivots.forEach(p => { p.rotation.z = p.userData.sx * (1.05 + Math.sin(time * 12) * amp); });
+function updateAnim(dt) {
+  if (stage !== 'view' || !anim) return;
+  anim.t += dt;
+  if (anim.phase === 'spin') {
+    const k = Math.min(anim.t / 2.2, 1);
+    snowman.rotation.y = ease(k) * TAU;
+    snowman.position.y = Math.abs(Math.sin(k * Math.PI * 3)) * .25;
+    wave(anim.t);
+    if (k === 1) anim = { phase: 'wave', t: 0 };
+  } else if (anim.phase === 'wave') {
+    snowman.position.y = 0;
+    wave(anim.t);
+    if (anim.t > 1.4) {
+      armPivots.forEach(p => { p.rotation.z = p.userData.base; });
+      anim = { phase: 'hop', t: 0, target: null, minD: 2, maxD: 13 };
+    }
+  } else hop(snowman, armPivots, anim, dt);
+}
+// 목표 지점을 향해 통통 튀며 이동. 도착하면 새 목표를 고른다
+function hop(g, arms, st, dt) {
+  const p = g.position;
+  if (!st.target || Math.hypot(st.target.x - p.x, st.target.z - p.z) < .3) {
+    const a = rand() * TAU, d = st.minD + rand() * (st.maxD - st.minD);
+    st.target = { x: Math.cos(a) * d, z: Math.sin(a) * d };
+  }
+  const dx = st.target.x - p.x, dz = st.target.z - p.z, l = Math.hypot(dx, dz) || 1e-3;
+  const sp = Math.min(l, 2 * dt);
+  p.x += dx / l * sp; p.z += dz / l * sp;
+  let turn = Math.atan2(dx, dz) - g.rotation.y;
+  turn = ((turn + Math.PI) % TAU + TAU) % TAU - Math.PI;
+  g.rotation.y += turn * Math.min(1, 6 * dt);
+  const h = Math.abs(Math.sin(st.t * Math.PI / .55));
+  p.y = h * .45;
+  const squash = Math.max(0, .25 - h) * .4; // 닿을 때 살짝 납작하게
+  g.scale.set(1 + squash, 1 - squash * 1.4, 1 + squash);
+  arms.forEach(a => { a.rotation.z = a.userData.base + a.userData.sx * Math.sin(st.t * 6) * .15; });
+}
+
+// ---------- 눈 내리기 ----------
+const FLAKES = 1500, SNOW_H = 22, SNOW_W = 50;
+const flakeGeo = new THREE.BufferGeometry();
+const fp = new Float32Array(FLAKES * 3);
+for (let i = 0; i < FLAKES; i++) {
+  fp[i * 3] = (rand() - .5) * SNOW_W; fp[i * 3 + 1] = rand() * SNOW_H; fp[i * 3 + 2] = (rand() - .5) * SNOW_W;
+}
+flakeGeo.setAttribute('position', new THREE.BufferAttribute(fp, 3));
+const dotTex = (() => {
+  const c = document.createElement('canvas'); c.width = c.height = 32;
+  const x = c.getContext('2d'), g = x.createRadialGradient(16, 16, 0, 16, 16, 16);
+  g.addColorStop(0, 'rgba(255,255,255,1)'); g.addColorStop(1, 'rgba(255,255,255,0)');
+  x.fillStyle = g; x.fillRect(0, 0, 32, 32);
+  return new THREE.CanvasTexture(c);
+})();
+const flakes = new THREE.Points(flakeGeo, new THREE.PointsMaterial({ size: .16, map: dotTex, transparent: true, depthWrite: false, opacity: .9 }));
+scene.add(flakes);
+let elapsed = 0;
+function updateSnow(dt) {
+  if (!flakes.visible) return;
+  flakes.position.x = controls.target.x; flakes.position.z = controls.target.z;
+  for (let i = 0; i < FLAKES; i++) {
+    const j = i * 3;
+    fp[j + 1] -= (.9 + (i % 7) * .14) * dt;
+    fp[j] += Math.sin(elapsed * .8 + i) * .25 * dt;
+    if (fp[j + 1] < 0) fp[j + 1] += SNOW_H;
+  }
+  flakeGeo.attributes.position.needsUpdate = true;
+}
+function syncSnowBtn() {
+  const on = flakes.visible;
+  $('#snowBtn').setAttribute('aria-pressed', String(on));
+  $('#snowBtn').setAttribute('aria-label', t(on ? 'snowOn' : 'snowOff'));
+}
+flakes.visible = !reducedMotion;
+$('#snowBtn').onclick = () => { flakes.visible = !flakes.visible; syncSnowBtn(); };
+
+// ---------- 카메라 따라가기 ----------
+const desired = new V3(), prevT = new V3();
+function followCam(dt) {
+  if (camTween) return;
+  const h = snowmanHeight();
+  if (stage === 'roll') ball ? desired.copy(ball.position) : desired.set(home.x, h * .5, home.z);
+  else if (stage === 'decorate') desired.set(home.x, h * .55, home.z);
+  else desired.set(snowman.position.x, h * .5, snowman.position.z);
+  prevT.copy(controls.target);
+  controls.target.lerp(desired, 1 - Math.exp(-4 * dt));
+  camera.position.add(prevT.sub(controls.target).negate());
+}
+
+function placeJoy() {
+  const panel = document.querySelector('[data-panel="roll"]');
+  joyEl.style.bottom = `${panel.offsetHeight + 32}px`;
+}
+addEventListener('resize', () => {
+  renderer.setSize(innerWidth, innerHeight);
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+  placeJoy();
+});
+
+// ---------- 친구 눈사람 끌어 옮기기 / 고르기 / 없애기 ----------
+const raycaster = new THREE.Raycaster(), ndc = new THREE.Vector2(), groundPlane = new THREE.Plane(UP, 0), hitP = new V3(), tmpV = new V3();
+const stageEl = $('#stage'), delBtn = $('#delBtn');
+let selected = null, drag = null, downEmpty = null;
+const ring = new THREE.Mesh(new THREE.RingGeometry(1, 1.12, 48), new THREE.MeshBasicMaterial({ color: 0xffb48a, transparent: true, opacity: .9, depthWrite: false }));
+ring.rotation.x = -Math.PI / 2;
+ring.visible = false;
+scene.add(ring);
+
+function aim(e) {
+  ndc.set(e.clientX / innerWidth * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
+  raycaster.setFromCamera(ndc, camera);
+}
+function friendAt(e) {
+  aim(e);
+  const hit = raycaster.intersectObjects(friends.map(f => f.g), true)[0];
+  let o = hit?.object;
+  while (o && !o.userData.friend) o = o.parent;
+  return o?.userData.friend ?? null;
+}
+function groundAt(e) { aim(e); return raycaster.ray.intersectPlane(groundPlane, hitP); }
+function select(f) {
+  selected = f;
+  ring.visible = !!f;
+  delBtn.hidden = !f || !canDelete(f);
+  if (f) setHint('friendSel', true);
+}
+// 함께 노는 눈밭에서는 내가 만든 것만 없앨 수 있다. 페이지 주인은 누구 것이든 정리할 수 있다
+const canDelete = f => !db || f.by === myId || amOwner;
+function removeSelected() {
+  const f = selected;
+  if (!f || !canDelete(f)) return;
+  removeFriend(f);
+  if (!db) return saveFriends();
+  if (f.by === myId) return saveMine(myItems.filter(it => it.id !== f.data.id));
+  writeChain = writeChain.then(async () => {
+    const ref = db.doc(`snowmen/${f.by}`), list = (await ref.get()).data()?.list;
+    if (Array.isArray(list)) await ref.update({ list: list.filter(it => it?.id !== f.data.id) });
+  }).catch(() => setHint('saveFail', true));
+}
+delBtn.onclick = removeSelected;
+addEventListener('keydown', e => {
+  if (!selected || e.target.closest?.('input')) return;
+  if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); removeSelected(); }
+  if (e.key === 'Escape') select(null);
+});
+
+// 캡처 단계에서 먼저 받아서, 눈사람을 잡았을 때는 카메라 회전으로 넘기지 않는다
+stageEl.addEventListener('pointerdown', e => {
+  if (e.button !== 0 || drag) return;
+  const f = friendAt(e);
+  if (!f) { downEmpty = { x: e.clientX, y: e.clientY }; return; }
+  e.stopPropagation();
+  const g = groundAt(e);
+  drag = { f, id: e.pointerId, x: e.clientX, y: e.clientY, moved: false, off: g ? f.g.position.clone().sub(g).setY(0) : new V3() };
+  stageEl.setPointerCapture(e.pointerId);
+}, true);
+stageEl.addEventListener('pointermove', e => {
+  if (!drag) {
+    if (e.pointerType === 'mouse' && !e.buttons) stageEl.style.cursor = friendAt(e) ? 'grab' : '';
+    return;
+  }
+  if (e.pointerId !== drag.id) return;
+  if (!drag.moved && Math.hypot(e.clientX - drag.x, e.clientY - drag.y) > 6) {
+    drag.moved = true;
+    select(drag.f);
+    stageEl.style.cursor = 'grabbing';
+  }
+  const g = drag.moved && groundAt(e);
+  if (!g) return;
+  const p = drag.f.g.position;
+  p.x = g.x + drag.off.x; p.z = g.z + drag.off.z;
+  const l = Math.hypot(p.x, p.z);
+  if (l > 22) { p.x *= 22 / l; p.z *= 22 / l; }
+});
+function endPointer(e) {
+  if (drag && e.pointerId === drag.id) {
+    if (!drag.moved) select(selected === drag.f ? null : drag.f); // 짧게 누르면 고르기
+    drag.f.st.target = null;
+    drag = null;
+    stageEl.style.cursor = '';
+    return;
+  }
+  if (downEmpty && Math.hypot(e.clientX - downEmpty.x, e.clientY - downEmpty.y) < 6) select(null); // 빈 곳을 누르면 선택 해제
+  downEmpty = null;
+}
+stageEl.addEventListener('pointerup', endPointer);
+stageEl.addEventListener('pointercancel', endPointer);
+
+function updateSelection() {
+  if (!selected) return;
+  const p = selected.g.position, balls = selected.data.balls, top = balls.at(-1);
+  ring.position.set(p.x, .03, p.z);
+  ring.scale.setScalar(balls[0].r * 1.25);
+  tmpV.set(p.x, p.y + top.y + top.r * 1.9, p.z).project(camera);
+  delBtn.style.visibility = tmpV.z > 1 ? 'hidden' : '';
+  delBtn.style.transform = `translate(${(tmpV.x + 1) / 2 * innerWidth}px, ${(1 - tmpV.y) / 2 * innerHeight}px) translate(-50%, calc(-100% - 40px))`; // 닉네임 표 위에
+}
+
+// ---------- 함께 만들기: 닉네임, 공유 눈밭(db), 지금 굴리는 눈덩이(room) ----------
+const use = name => window.claude?.use?.(name) ?? Promise.resolve(null);
+let nick = '', entered = false, db = null, room = null, myId = null, amOwner = false, myItems = [], writeChain = Promise.resolve();
+try { nick = cleanNick(localStorage.getItem('snowman-nick')); } catch {}
+
+const enterEl = $('#enter'), nickInput = $('#nickInput');
+function openEnter() {
+  nickInput.value = nick;
+  $('#nickErr').hidden = true;
+  enterEl.hidden = false;
+  $('#people').hidden = true;
+  $('#peopleBtn').setAttribute('aria-expanded', 'false');
+  nickInput.focus();
+}
+$('#enterForm').addEventListener('submit', e => {
+  e.preventDefault();
+  const v = cleanNick(nickInput.value);
+  if (!v) { $('#nickErr').hidden = false; nickInput.focus(); return; }
+  const changed = v !== nick;
+  nick = v;
+  try { localStorage.setItem('snowman-nick', nick); } catch {}
+  enterEl.hidden = true;
+  if (!entered) chooseHome();
+  entered = true;
+  lastSent = '';
+  if (changed && db && myItems.length) saveMine(myItems.map(it => ({ ...it, nick }))); // 바꾼 닉네임을 내 눈사람에도
+  renderPeople();
+});
+$('#nickBtn').onclick = openEnter;
+// 사람 목록과 채팅은 한 번에 하나만 펼친다
+function togglePanel(id, btnId) {
+  const open = $(id).hidden;
+  for (const [p, b] of [['#people', '#peopleBtn'], ['#chat', '#chatBtn']]) { $(p).hidden = true; $(b).setAttribute('aria-expanded', 'false'); }
+  if (open) { $(id).hidden = false; $(btnId).setAttribute('aria-expanded', 'true'); }
+  return open;
+}
+$('#peopleBtn').onclick = () => togglePanel('#people', '#peopleBtn');
+
+// ---------- 채팅: 지금 눈밭에 있는 사람끼리. 저장하지 않는다 ----------
+const chatLog = $('#chatLog'), chatInput = $('#chatInput');
+let unread = 0, chatOnline = false, chatBlocked = false;
+const cleanText = v => typeof v === 'string' ? v.replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, 200) : '';
+$('#chatBtn').onclick = () => {
+  if (!togglePanel('#chat', '#chatBtn')) return;
+  unread = 0;
+  $('#chatBadge').hidden = true;
+  chatLog.scrollTop = chatLog.scrollHeight;
+  if (!coarse) chatInput.focus();
+};
+function syncChatInput() {
+  chatInput.disabled = !chatOnline || chatBlocked;
+  chatInput.placeholder = t(chatOnline ? 'chatPlaceholder' : 'chatOffline');
+  chatInput.setAttribute('aria-label', t('chatPlaceholder'));
+  $('#chatNote').hidden = !chatBlocked;
+}
+function addChat(name, text, mine) {
+  chatLog.querySelector('.empty')?.remove();
+  const li = document.createElement('li'), b = document.createElement('b'), s = document.createElement('span');
+  if (mine) li.className = 'mine';
+  b.textContent = name; s.textContent = text;
+  li.append(b, s);
+  chatLog.append(li);
+  while (chatLog.children.length > 100) chatLog.firstChild.remove();
+  chatLog.scrollTop = chatLog.scrollHeight;
+  if ($('#chat').hidden && !mine) {
+    unread++;
+    $('#chatBadge').textContent = unread > 9 ? '9+' : String(unread);
+    $('#chatBadge').hidden = false;
+  }
+}
+$('#chatForm').addEventListener('submit', e => {
+  e.preventDefault();
+  const text = cleanText(chatInput.value);
+  if (!text || !room || chatInput.disabled) return;
+  // 내 메시지도 되돌아온 것을 받아서 그린다
+  room.emit('chat', { nick, text }).then(() => { chatInput.value = ''; }).catch(err => {
+    if (err?.code === 'not_permitted') { chatBlocked = true; syncChatInput(); }
+  });
+});
+
+// 말풍선: 보낸 사람의 눈덩이(없으면 쌓는 중인 눈사람) 위에 5초 동안
+const bubbles = new Map(); // 'me' 또는 peer -> { el, until }
+function say(key, text) {
+  let b = bubbles.get(key);
+  if (!b) { b = { el: makeLabel('', false) }; b.el.classList.add('bubble'); bubbles.set(key, b); }
+  b.el.textContent = text.length > 40 ? `${text.slice(0, 40)}…` : text;
+  b.until = elapsed + 5;
+}
+function bubbleAnchor(key) {
+  const over = (x, z, y) => ({ x, y: y + .3, z });
+  if (key === 'me') {
+    if (ball?.visible) return over(ball.position.x, ball.position.z, ball.userData.r * 2);
+    const top = stack.at(-1);
+    return top ? over(snowman.position.x, snowman.position.z, snowman.position.y + top.y + top.r * 1.9) : null;
+  }
+  const g = ghosts.get(key);
+  if (g?.has) return over(g.mesh.position.x, g.mesh.position.z, g.r * 2);
+  if (g?.stack) { const p = g.stack.g.position, top = g.stack.top; return over(p.x, p.z, p.y + top.y + top.r * 1.9); }
+  return null;
+}
+function updateBubbles() {
+  for (const [key, b] of bubbles) {
+    if (elapsed > b.until) { b.el.remove(); bubbles.delete(key); continue; }
+    const at = bubbleAnchor(key);
+    if (!at) { b.el.style.visibility = 'hidden'; continue; }
+    placeLabel(b.el, at.x, at.y, at.z, key === 'me' ? 0 : 30); // 닉네임 표 위에
+  }
+}
+
+function renderPeople() {
+  const list = $('#peopleList'), rows = [];
+  for (const p of room?.peers() ?? []) {
+    if (p.kind !== 'viewer' || p.sameTab) continue;
+    rows.push({ name: cleanNick(p.presence?.nick) || t('someone'), me: false });
+  }
+  rows.unshift({ name: `${nick || t('someone')} (${t('you')})`, me: true });
+  list.replaceChildren(...rows.map(r => {
+    const li = document.createElement('li');
+    li.textContent = r.name;
+    if (r.me) li.className = 'me';
+    return li;
+  }));
+  $('#peopleBtn').textContent = t('together').replace('{n}', rows.length);
+}
+
+function saveMine(list) {
+  myItems = list;
+  const body = { nick, list };
+  writeChain = writeChain.then(() => db.doc(`snowmen/${myId}`).set(body)).catch(() => setHint('saveFail', true));
+}
+function syncShared(docs) {
+  const want = new Map();
+  for (const doc of docs) {
+    const list = doc.data()?.list;
+    if (!Array.isArray(list)) continue;
+    const items = list.filter(it => validSnowman(it) && typeof it.id === 'string').slice(-MAX_PER_USER);
+    if (doc.id === myId) myItems = items;
+    for (const it of items) want.set(`${doc.id}:${it.id}`, { it, by: doc.id });
+  }
+  for (const f of [...friends]) if (f.key && !want.has(f.key)) removeFriend(f);
+  const have = new Set(friends.map(f => f.key));
+  // shortcut: 한 화면에 MAX_RENDER명까지만 그림. 눈밭이 더 붐비면 그때 오래된 것부터 고르는 규칙을 정하기
+  for (const [key, { it, by }] of want) {
+    if (have.has(key) || friends.length >= MAX_RENDER) continue;
+    addFriend(it, undefined, undefined, rand() * TAU, { key, by, nick: cleanNick(it.nick) || t('someone'), mine: by === myId });
+  }
+}
+async function initShared() {
+  const user = await use('user');
+  myId = (await user?.id?.()) ?? null;
+  amOwner = (await user?.isOwner?.()) ?? false;
+  const d = myId && await use('db');
+  if (!d) { loadFriends(); return; } // 혼자 여는 경우: 이 브라우저에만 저장
+  db = d;
+  let local = [];
+  try { local = JSON.parse(localStorage.getItem(FRIENDS_KEY)) || []; } catch {}
+  let migrated = !Array.isArray(local) || !local.length;
+  const timer = setTimeout(() => setHint('offline', true), 10000);
+  db.collection('snowmen').onSnapshot(snap => {
+    if (snap.metadata.fromCache) { syncShared(snap.docs); return; }
+    clearTimeout(timer);
+    syncShared(snap.docs);
+    if (!migrated) { // 예전에 이 브라우저에만 저장했던 눈사람을 공유 눈밭으로 옮긴다
+      migrated = true;
+      if (!snap.docs.some(doc => doc.id === myId)) {
+        const moved = local.filter(validSnowman).slice(-MAX_PER_USER)
+          .map(it => ({ ...it, id: it.id || Math.random().toString(36).slice(2, 10), nick: cleanNick(it.nick) || nick }));
+        if (moved.length) saveMine(moved);
+      }
+      try { localStorage.removeItem(FRIENDS_KEY); } catch {}
+    }
+  }, () => clearTimeout(timer));
+}
+
+// 다른 사람이 지금 굴리고 있는 눈덩이
+const ghosts = new Map(); // peer -> { mesh, label, tx, tz, r, has }
+function upsertGhost(p) {
+  const pr = p.presence || {}, b = pr.b;
+  const ok = Array.isArray(b) && b.length === 3 && b.every(n => typeof n === 'number' && isFinite(n))
+    && Math.abs(b[0]) <= FIELD && Math.abs(b[1]) <= FIELD && b[2] >= .1 && b[2] <= 2;
+  let g = ghosts.get(p.peer);
+  if (!g) {
+    g = { mesh: makeBall(START_R), label: makeLabel('', false), tx: 0, tz: 0, r: START_R, has: false };
+    g.label.classList.add('live');
+    scene.add(g.mesh);
+    ghosts.set(p.peer, g);
+  }
+  g.label.textContent = cleanNick(pr.nick) || t('someone');
+  if (ok) {
+    if (!g.has) g.mesh.position.set(b[0], b[2], b[1]);
+    g.tx = b[0]; g.tz = b[1]; g.r = b[2];
+  }
+  g.has = ok;
+  g.mesh.visible = ok;
+
+  // 쌓는 중인 눈사람: 눈덩이 크기·소품이 바뀔 때만 다시 만든다
+  const s = pr.s, pos = pr.p;
+  const okS = Array.isArray(s) && s.length >= 1 && s.length <= 3 && s.every(a => Array.isArray(a) && okNum(a[0]) && okNum(a[1]));
+  const okP = Array.isArray(pos) && pos.length === 3 && pos.every(n => typeof n === 'number' && isFinite(n))
+    && Math.abs(pos[0]) <= FIELD && Math.abs(pos[1]) <= FIELD;
+  const sig = okS && okP ? JSON.stringify([s, pr.d ?? null]) : '';
+  if (sig !== g.sig) {
+    g.sig = sig;
+    dropGhostStack(g);
+    if (sig) {
+      const balls = s.map(([r, y]) => ({ r, y }));
+      g.stack = { ...buildSnowman({ balls, decor: cleanDecor(pr.d) }), top: balls.at(-1), base: balls[0].r };
+      g.stack.g.position.set(pos[0], 0, pos[1]);
+      g.stack.g.rotation.y = pos[2];
+      scene.add(g.stack.g);
+      g.stackLabel ??= makeLabel('', false);
+    }
+  }
+  if (g.stack) {
+    Object.assign(g.stack, { tx: pos[0], tz: pos[1], ry: pos[2] });
+    g.stackLabel.textContent = cleanNick(pr.nick) || t('someone');
+  }
+  g.view = pr.v === 1;
+}
+function dropGhostStack(g) {
+  if (!g.stack) return;
+  scene.remove(g.stack.g);
+  g.stack.g.traverse(o => { if (o.geometry && o.geometry !== ballGeo) o.geometry.dispose(); });
+  g.stack = null;
+}
+function updateGhostStack(g, dt) {
+  if (!g.stack) { if (g.stackLabel) g.stackLabel.style.visibility = 'hidden'; return; }
+  const sg = g.stack.g, k = 1 - Math.exp(-10 * dt);
+  sg.position.x += (g.stack.tx - sg.position.x) * k;
+  sg.position.z += (g.stack.tz - sg.position.z) * k;
+  let turn = g.stack.ry - sg.rotation.y;
+  turn = ((turn + Math.PI) % TAU + TAU) % TAU - Math.PI;
+  sg.rotation.y += turn * k;
+  sg.position.y = g.view ? Math.abs(Math.sin(elapsed * Math.PI / .55)) * .45 : 0; // 완성해서 뛰어다니는 중
+  placeLabel(g.stackLabel, sg.position.x, sg.position.y + g.stack.top.y + g.stack.top.r * 1.9 + .3, sg.position.z);
+}
+// 처음 입장할 때 다른 사람이 쌓는 자리에서 7m 이상 떨어진 곳을 내 자리로 고른다
+// shortcut: 입장 순간까지 도착한 사람만 보고 고름. 동시에 들어오면 겹칠 수 있음. 자주 겹치면 db로 자리를 맡는 방식으로 바꾸기
+function chooseHome() {
+  const taken = [];
+  for (const p of room?.peers() ?? []) {
+    const a = p.presence?.p;
+    if (!p.sameTab && Array.isArray(a) && a.length === 3 && a.every(n => typeof n === 'number' && isFinite(n))) taken.push(a);
+  }
+  const free = (x, z) => taken.every(([tx, tz]) => Math.hypot(x - tx, z - tz) > 7);
+  let x = 0, z = 0;
+  for (let i = 0; i < 40 && !free(x, z); i++) {
+    const a = rand() * TAU, d = 5 + i * .3;
+    x = Math.cos(a) * d; z = Math.sin(a) * d;
+  }
+  const dx = x - home.x, dz = z - home.z;
+  home.set(x, 0, z);
+  if (stack.length || busy) return;
+  snowman.position.copy(home);
+  spawnBall(START_R, x, inField(z + 6));
+  controls.target.copy(ball.position);
+  camera.position.x += dx; camera.position.z += dz;
+}
+function removeGhost(peer) {
+  const g = ghosts.get(peer);
+  if (!g) return;
+  scene.remove(g.mesh);
+  g.label.remove();
+  dropGhostStack(g);
+  g.stackLabel?.remove();
+  ghosts.delete(peer);
+}
+function updateGhosts(dt) {
+  for (const g of ghosts.values()) {
+    updateGhostStack(g, dt);
+    if (!g.has) { g.label.style.visibility = 'hidden'; continue; }
+    const p = g.mesh.position, k = 1 - Math.exp(-10 * dt);
+    const nx = p.x + (g.tx - p.x) * k, nz = p.z + (g.tz - p.z) * k, dx = nx - p.x, dz = nz - p.z, step = Math.hypot(dx, dz);
+    if (step > 1e-4) { // 굴러가는 모양과 지나간 자국도 내 화면에 그린다
+      axis.set(dz, 0, -dx).normalize();
+      g.mesh.quaternion.premultiply(q.setFromAxisAngle(axis, step / g.r));
+      paintTrail(nx, nz, g.r);
+    }
+    p.set(nx, g.r, nz);
+    g.mesh.scale.setScalar(g.r);
+    placeLabel(g.label, p.x, g.r * 2 + .3, p.z);
+  }
+}
+let lastSent = '', presTimer = 0;
+function sendPresence(dt) {
+  if (!room || !entered || (presTimer += dt) < .1) return;
+  presTimer = 0;
+  const r2 = n => Math.round(n * 100) / 100;
+  const b = ball?.visible ? [r2(ball.position.x), r2(ball.position.z), r2(ball.userData.r)] : null;
+  const s = stack.map(e => [r2(e.r), r2(e.y)]); // 쌓는 중인 눈사람
+  const pres = { nick, b, s, d: s.length >= 2 ? decor : null, p: [r2(snowman.position.x), r2(snowman.position.z), r2(snowman.rotation.y % TAU)], v: stage === 'view' ? 1 : 0 };
+  const sig = JSON.stringify(pres);
+  if (sig === lastSent) return;
+  lastSent = sig;
+  room.presence(pres).catch(() => {});
+}
+async function initRoom() {
+  const r = await use('room');
+  if (!r) return;
+  room = r;
+  $('#chatBtn').hidden = false;
+  room.onConnection(c => { chatOnline = c; syncChatInput(); });
+  room.on('chat', msg => {
+    const text = cleanText(msg.data?.text);
+    if (!text) return;
+    const mine = msg.isMe && msg.sameTab;
+    addChat(cleanNick(msg.data?.nick) || t('someone'), text, mine);
+    say(mine ? 'me' : msg.peer, text);
+  });
+  room.onPeers(ch => {
+    for (const p of ch.left) removeGhost(p.peer);
+    for (const p of [...ch.joined, ...ch.updated]) if (p.kind === 'viewer' && !p.sameTab) upsertGhost(p);
+    renderPeople();
+  }, () => {
+    for (const k of [...ghosts.keys()]) removeGhost(k);
+    room = null;
+    chatOnline = false;
+    syncChatInput();
+    $('#chatBtn').hidden = $('#chat').hidden = true;
+    renderPeople();
+  });
+}
+
+// ---------- 시작 ----------
+applyLang();
+spawnBall(START_R, 0, 6);
+controls.target.copy(ball.position);
+initShared();
+initRoom();
+openEnter();
+goStage('roll');
+afterStackChange();
+
+const clock = new THREE.Clock();
+renderer.setAnimationLoop(() => {
+  const dt = Math.min(clock.getDelta(), .05);
+  elapsed += dt;
+  updateRoll(dt);
+  runTweens(dt);
+  updateAnim(dt);
+  updateFriends(dt);
+  updateGhosts(dt);
+  sendPresence(dt);
+  updateSnow(dt);
+  followCam(dt);
+  controls.update();
+  updateSelection();
+  updateLabels();
+  updateBubbles();
+  renderer.render(scene, camera);
+});
+</script>
