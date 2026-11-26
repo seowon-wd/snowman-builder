@@ -19,6 +19,7 @@
   --body: 'Noto Sans KR', system-ui, sans-serif;
   color-scheme: dark;
 }
+[hidden] { display: none !important; } /* claude.ai 밖(GitHub Pages)에서도 hidden이 display 규칙에 지지 않게 */
 html, body { height: 100%; margin: 0; overflow: hidden; background: var(--night); color: var(--snow); font-family: var(--body); -webkit-tap-highlight-color: transparent; }
 #stage { position: fixed; inset: 0; }
 #stage canvas { display: block; touch-action: none; }
