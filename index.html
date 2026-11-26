@@ -374,17 +374,36 @@ const gctx = gcv.getContext('2d', { willReadFrequently: true });
 const groundTex = new THREE.CanvasTexture(gcv);
 groundTex.colorSpace = THREE.SRGBColorSpace;
 groundTex.anisotropy = 4;
-function paintSnow() {
-  gctx.fillStyle = SNOW;
-  gctx.fillRect(0, 0, GPX, GPX);
+// 새 눈 바닥 그림. 처음 깔 때와, 눈이 다시 쌓일 때 덧칠하는 원본으로 쓴다
+const snowCv = document.createElement('canvas');
+snowCv.width = snowCv.height = GPX;
+{
+  const c = snowCv.getContext('2d');
+  c.fillStyle = SNOW;
+  c.fillRect(0, 0, GPX, GPX);
   for (let i = 0; i < 9000; i++) {
-    gctx.fillStyle = rand() < .5 ? 'rgba(160,182,228,.22)' : 'rgba(255,255,255,.7)';
+    c.fillStyle = rand() < .5 ? 'rgba(160,182,228,.22)' : 'rgba(255,255,255,.7)';
     const s = 1 + rand() * 3;
-    gctx.fillRect(rand() * GPX, rand() * GPX, s, s);
+    c.fillRect(rand() * GPX, rand() * GPX, s, s);
   }
+}
+function paintSnow() {
+  gctx.drawImage(snowCv, 0, 0);
   groundTex.needsUpdate = true;
 }
 paintSnow();
+// 눈이 내리는 동안 바닥 전체에 새 눈을 얇게 덧칠한다. 1.2초마다 6%씩이라 약 1분이면 자국이 다 덮이고,
+// 절반쯤 덮이면(약 15초) 다시 '새 눈'으로 쳐서 눈덩이가 빨리 커진다
+const REFILL_EVERY = 1.2, REFILL_ALPHA = .06;
+let refillT = 0;
+function refillSnow(dt) {
+  if (!flakes.visible || (refillT += dt) < REFILL_EVERY) return;
+  refillT = 0;
+  gctx.globalAlpha = REFILL_ALPHA;
+  gctx.drawImage(snowCv, 0, 0);
+  gctx.globalAlpha = 1;
+  groundTex.needsUpdate = true;
+}
 const ground = new THREE.Mesh(new THREE.PlaneGeometry(FIELD * 2, FIELD * 2), new THREE.MeshStandardMaterial({ map: groundTex, roughness: 1 }));
 ground.rotation.x = -Math.PI / 2;
 ground.receiveShadow = true;
@@ -1651,6 +1670,7 @@ renderer.setAnimationLoop(() => {
   updateGhosts(dt);
   sendPresence(dt);
   updateSnow(dt);
+  refillSnow(dt);
   followCam(dt);
   controls.update();
   updateSelection();
