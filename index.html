@@ -438,11 +438,20 @@ const ballTex = (() => {
   const tx = new THREE.CanvasTexture(c); tx.colorSpace = THREE.SRGBColorSpace; return tx;
 })();
 const ballGeo = new THREE.SphereGeometry(1, 48, 32);
+// 단위 방향 v에서 눈덩이 표면까지의 거리 배율. 장식을 실제 표면에 붙일 때도 같은 식을 쓴다
+const lump = v => 1 + 0.035 * (Math.sin(v.x * 5.1 + 1) * Math.sin(v.y * 4.3) + Math.sin(v.z * 6.7 + 2) * .6);
+const lumpQ = new THREE.Quaternion(), lumpV = new V3();
+// 눈덩이 mesh(반지름 r)의 dir 방향 표면이 중심에서 얼마나 떨어져 있는지. dir은 눈사람 기준 방향
+function surfR(mesh, r, dir) {
+  if (!mesh) return r;
+  lumpV.copy(dir).normalize().applyQuaternion(lumpQ.copy(mesh.quaternion).invert());
+  return r * lump(lumpV);
+}
 { // 살짝 울퉁불퉁하게. 법선은 구 그대로 둬서 이음매가 안 보이게
   const p = ballGeo.attributes.position, v = new V3();
   for (let i = 0; i < p.count; i++) {
     v.fromBufferAttribute(p, i);
-    v.multiplyScalar(1 + 0.035 * (Math.sin(v.x * 5.1 + 1) * Math.sin(v.y * 4.3) + Math.sin(v.z * 6.7 + 2) * .6));
+    v.multiplyScalar(lump(v));
     p.setXYZ(i, v.x, v.y, v.z);
   }
 }
@@ -671,105 +680,113 @@ function rebuildDecor() {
   decorGroup.clear();
   hatMat.color.set(decor.hatColor);
   scarfMat.color.set(decor.scarfColor);
-  armPivots = buildDecor(decorGroup, stack, decor, hatMat, scarfMat);
+  armPivots = buildDecor(decorGroup, stack, decor, hatMat, scarfMat, stack.map(s => s.mesh));
 }
 // 눈덩이 목록(st)과 소품 설정(d)으로 parent에 소품을 붙이고, 흔들 팔을 돌려준다
-function buildDecor(parent, st, d, hatM, scarfM) {
+function buildDecor(parent, st, d, hatM, scarfM, meshes = []) {
   const arms = [];
   if (st.length < 2) return arms;
   const P = (geo, mat, par = parent) => part(geo, mat, par);
   const v = k => d[k] === true ? SLOTS[k][0] : (d[k] || 'none'); // 예전에 저장한 true/false 값도 읽는다
   // 맨 위가 머리, 그 아래가 몸통
-  const H = st.at(-1), B = st.at(-2), hr = H.r, br = B.r;
-  const hc = new V3(0, H.y, 0);
-  const onHead = (x, y, z, s = 1) => new V3(x, y, z).normalize().multiplyScalar(hr * s).add(hc);
-  // 납작한 물건은 머리 표면에 딱 붙게 바깥을 향해 세운다
-  const stick = (o, pos) => { o.position.copy(pos); o.quaternion.setFromUnitVectors(UP, pos.clone().sub(hc).normalize()); return o; };
+  const H = st.at(-1), B = st.at(-2), hr = H.r, br = B.r, hm = meshes.at(-1), bm = meshes.at(-2);
+  const hc = new V3(0, H.y, 0), bc = new V3(0, B.y, 0);
+  // 울퉁불퉁한 실제 표면 위의 점. lift만큼 바깥으로 더 띄운다
+  const onBall = (c, r, m, x, y, z, lift = 0) => {
+    const n = new V3(x, y, z).normalize();
+    return n.multiplyScalar(surfR(m, r, n) + lift).add(c);
+  };
+  const onHead = (x, y, z, lift) => onBall(hc, hr, hm, x, y, z, lift);
+  const headTop = surfR(hm, hr, UP);
+  // 납작한 물건은 붙는 자리의 바깥쪽을 보게 세운다
+  const stick = (o, pos, c = hc) => { o.position.copy(pos); o.quaternion.setFromUnitVectors(UP, pos.clone().sub(c).normalize()); return o; };
 
   for (const sx of [-1, 1]) {
-    const pos = onHead(sx * .36, .28, .89, .98);
+    const ex = sx * .34, ey = .3, ez = Math.sqrt(1 - ex * ex - ey * ey);
     switch (v('eyes')) {
-      case 'coal': P(new THREE.SphereGeometry(hr * .09, 12, 8), coalMat).position.copy(pos); break;
+      case 'coal': P(new THREE.SphereGeometry(hr * .09, 12, 8), coalMat).position.copy(onHead(ex, ey, ez, hr * .02)); break;
       case 'button': {
-        const g = new THREE.Group();
-        P(new THREE.CylinderGeometry(hr * .12, hr * .12, hr * .045, 24), buttonMat, g);
+        const g = new THREE.Group(), t = hr * .06;
+        P(new THREE.CylinderGeometry(hr * .12, hr * .12, t, 24), buttonMat, g);
         for (const [hx, hz] of [[1, 1], [1, -1], [-1, 1], [-1, -1]])
-          P(new THREE.SphereGeometry(hr * .018, 6, 4), coalMat, g).position.set(hx * hr * .035, hr * .022, hz * hr * .035);
-        parent.add(stick(g, pos));
+          P(new THREE.SphereGeometry(hr * .018, 6, 4), coalMat, g).position.set(hx * hr * .035, t / 2, hz * hr * .035);
+        parent.add(stick(g, onHead(ex, ey, ez, t * .3)));
         break;
       }
-      case 'pebble': stick(P(new THREE.SphereGeometry(hr * (sx > 0 ? .1 : .085), 10, 8), pebbleMat), pos).scale.set(1, .55, 1.15); break;
-      case 'cap': stick(P(new THREE.CylinderGeometry(hr * .11, hr * .115, hr * .06, 14), capMat), pos); break; // 각진 테두리가 병뚜껑 주름
+      case 'pebble': stick(P(new THREE.SphereGeometry(hr * (sx > 0 ? .1 : .09), 12, 8), pebbleMat), onHead(ex, ey, ez, hr * .03)).scale.set(1.1, .6, 1); break;
+      case 'cap': stick(P(new THREE.CylinderGeometry(hr * .11, hr * .115, hr * .07, 14), capMat), onHead(ex, ey, ez, hr * .02)); break; // 각진 테두리가 병뚜껑 주름
     }
   }
-  const nosePos = k => new V3(0, H.y + hr * .02, hr * k);
+  const noseAt = lift => onHead(0, .02, 1, lift); // 얼굴 한가운데 표면에서 lift만큼 앞
   switch (v('nose')) {
     case 'carrot': {
       const n = P(new THREE.ConeGeometry(hr * .12, hr * .65, 14), carrotMat);
       n.rotation.x = Math.PI / 2;
-      n.position.copy(nosePos(1.27));
+      n.position.copy(noseAt(hr * .27));
       break;
     }
-    case 'rudolph': P(new THREE.SphereGeometry(hr * .15, 20, 14), redNoseMat).position.copy(nosePos(1.08)); break;
+    case 'rudolph': P(new THREE.SphereGeometry(hr * .15, 20, 14), redNoseMat).position.copy(noseAt(hr * .08)); break;
     case 'tangerine': {
       const n = P(new THREE.SphereGeometry(hr * .17, 20, 14), tangerineMat);
-      n.position.copy(nosePos(1.1)); n.scale.set(1, .85, 1);
-      P(new THREE.SphereGeometry(hr * .04, 8, 6), leafMat).position.copy(nosePos(1.12)).add(new V3(0, hr * .15, 0));
+      n.position.copy(noseAt(hr * .1)); n.scale.set(1, .85, 1);
+      P(new THREE.SphereGeometry(hr * .04, 8, 6), leafMat).position.copy(noseAt(hr * .1)).add(new V3(0, hr * .15, 0));
       break;
     }
     case 'pinecone': {
-      const n = P(new THREE.DodecahedronGeometry(hr * .13), pineMat);
-      n.position.copy(nosePos(1.15)); n.scale.set(.8, .8, 1.5);
+      const n = P(new THREE.DodecahedronGeometry(hr * .14), pineMat);
+      n.position.copy(noseAt(hr * .14)); n.scale.set(.8, .8, 1.5);
       break;
     }
   }
   if (v('mouth') !== 'none') for (let i = -2; i <= 2; i++) {
     const x = i * .16, y = -.32 + .035 * i * i;
-    P(new THREE.SphereGeometry(hr * .05, 10, 6), coalMat).position.copy(onHead(x, y, Math.sqrt(1 - x * x - y * y), .99));
+    P(new THREE.SphereGeometry(hr * .05, 10, 6), coalMat).position.copy(onHead(x, y, Math.sqrt(1 - x * x - y * y), hr * .01));
   }
   const hatStyle = v('hat');
-  if (hatStyle !== 'none') {
+  if (hatStyle !== 'none') { // 모자는 모두 똑바로 얹는다
     const hat = new THREE.Group();
     const flat = m => { m.rotation.x = Math.PI / 2; return m; }; // 도넛 모양을 눕힌다
     if (hatStyle === 'top') {
       P(new THREE.CylinderGeometry(hr * .95, hr * .95, hr * .07, 32), hatM, hat);
       P(new THREE.CylinderGeometry(hr * .58, hr * .62, hr * .85, 32), hatM, hat).position.y = hr * .46;
       P(new THREE.CylinderGeometry(hr * .63, hr * .63, hr * .16, 32), bandMat, hat).position.y = hr * .14;
-      hat.position.set(0, H.y + hr * .82, 0);
-      hat.rotation.set(-.08, 0, -.12);
-    } else if (hatStyle === 'beanie') {
-      P(new THREE.SphereGeometry(hr * .98, 32, 16, 0, TAU, 0, Math.PI / 2), hatM, hat);
-      flat(P(new THREE.TorusGeometry(hr * .97, hr * .11, 10, 40), hatM, hat));
-      P(new THREE.SphereGeometry(hr * .26, 16, 12), bandMat, hat).position.y = hr * 1.1;
-      hat.position.set(0, H.y + hr * .35, 0);
-      hat.rotation.set(-.1, 0, .08);
-    } else if (hatStyle === 'santa') {
-      const h = hr * 1.5, droop = new THREE.Group();
-      P(new THREE.ConeGeometry(hr * .95, h, 32), hatM, droop).position.y = h / 2;
-      P(new THREE.SphereGeometry(hr * .2, 16, 12), bandMat, droop).position.y = h;
-      droop.rotation.z = -.35;
-      hat.add(droop);
-      flat(P(new THREE.TorusGeometry(hr * .97, hr * .15, 10, 40), bandMat, hat));
-      hat.position.set(0, H.y + hr * .35, 0);
+      hat.position.y = H.y + headTop * .84;
+    } else if (hatStyle === 'beanie') { // 눈 위까지만 덮는 둥근 털모자
+      const R = hr * .95;
+      P(new THREE.SphereGeometry(R, 32, 16, 0, TAU, 0, Math.PI / 2), hatM, hat).scale.y = .8;
+      flat(P(new THREE.TorusGeometry(R, hr * .1, 10, 40), hatM, hat));
+      P(new THREE.SphereGeometry(hr * .22, 16, 12), bandMat, hat).position.y = R * .8 + hr * .14;
+      hat.position.y = H.y + headTop * .5;
+    } else if (hatStyle === 'santa') { // 아래는 머리에 맞는 원뿔대, 끝은 옆으로 접혀 내려온다
+      P(new THREE.CylinderGeometry(hr * .45, hr * .95, hr * .8, 32), hatM, hat).position.y = hr * .4;
+      P(new THREE.SphereGeometry(hr * .45, 20, 12), hatM, hat).position.y = hr * .8; // 접힌 자리 이음매를 감춘다
+      const bend = new THREE.Group();
+      bend.position.y = hr * .8;
+      bend.rotation.z = -.9;
+      P(new THREE.ConeGeometry(hr * .45, hr * .75, 32), hatM, bend).position.y = hr * .375;
+      P(new THREE.SphereGeometry(hr * .17, 16, 12), bandMat, bend).position.y = hr * .75;
+      hat.add(bend);
+      flat(P(new THREE.TorusGeometry(hr * .96, hr * .13, 10, 40), bandMat, hat));
+      hat.position.y = H.y + headTop * .5;
     } else if (hatStyle === 'antlers') {
-      P(new THREE.TorusGeometry(hr, hr * .045, 8, 32, Math.PI), headbandMat, hat); // 귀 위로 넘어가는 머리띠
+      const R = Math.max(headTop, hr) * 1.06;
+      P(new THREE.TorusGeometry(R, hr * .06, 8, 32, Math.PI), headbandMat, hat); // 귀 위로 넘어가는 머리띠
       for (const sx of [-1, 1]) {
         const a = new THREE.Group();
-        a.position.set(sx * hr * .5, hr * .86, 0);
-        a.rotation.z = -sx * .4;
-        P(new THREE.CylinderGeometry(hr * .04, hr * .06, hr * .75, 8), antlerMat, a).position.y = hr * .37;
-        const t1 = P(new THREE.CylinderGeometry(hr * .03, hr * .04, hr * .35, 6), antlerMat, a);
-        t1.position.set(sx * hr * .12, hr * .35, 0); t1.rotation.z = -sx;
-        const t2 = P(new THREE.CylinderGeometry(hr * .03, hr * .04, hr * .3, 6), antlerMat, a);
-        t2.position.set(-sx * hr * .08, hr * .6, 0); t2.rotation.z = sx * .8;
+        a.position.set(sx * R * .5, R * .866, 0);
+        a.rotation.z = -sx * .45;
+        P(new THREE.CylinderGeometry(hr * .045, hr * .065, hr * .85, 8), antlerMat, a).position.y = hr * .42;
+        const t1 = P(new THREE.CylinderGeometry(hr * .03, hr * .045, hr * .38, 6), antlerMat, a);
+        t1.position.set(sx * hr * .13, hr * .38, 0); t1.rotation.z = -sx;
+        const t2 = P(new THREE.CylinderGeometry(hr * .03, hr * .045, hr * .32, 6), antlerMat, a);
+        t2.position.set(-sx * hr * .09, hr * .66, 0); t2.rotation.z = sx * .8;
         hat.add(a);
       }
-      hat.position.set(0, H.y, 0);
-    } else if (hatStyle === 'bucket') {
+      hat.position.y = H.y;
+    } else if (hatStyle === 'bucket') { // 넓은 입구가 머리 둘레에 걸린다
       P(new THREE.CylinderGeometry(hr * .58, hr * .78, hr * .8, 28), hatM, hat);
       flat(P(new THREE.TorusGeometry(hr * .78, hr * .04, 6, 32), hatM, hat)).position.y = -hr * .4;
-      hat.position.set(0, H.y + hr * 1.08, 0);
-      hat.rotation.set(0, 0, .18);
+      hat.position.y = H.y + headTop * .63 + hr * .4;
     }
     parent.add(hat);
   }
@@ -779,12 +796,17 @@ function buildDecor(parent, st, d, hatM, scarfM) {
     const ring = Math.max(Math.sqrt(1 - .78 * .78) * hr, Math.abs(dy) < br ? Math.sqrt(br * br - dy * dy) : 0) + tube * .3;
     const s = P(new THREE.TorusGeometry(ring, tube, 12, 40), scarfM);
     s.rotation.x = Math.PI / 2; s.position.y = yJ;
-    const tail = P(new THREE.BoxGeometry(hr * .32, hr * 1.0, hr * .1), scarfM);
-    tail.position.set(ring * .4, yJ - hr * .45, ring * .92 + tube * .6);
-    tail.rotation.set(-.35, 0, .12);
+    // 늘어진 끝: 매듭 바로 아래에서 몸통 곡면을 따라 붙는다
+    const tl = hr * .9, x = ring * .38, yT = yJ - tl * .5 + tube * .2, dyB = yT - B.y; // 윗끝이 매듭 속에 들어가게
+    const z0 = Math.sqrt(Math.max(.01, br * br - dyB * dyB - x * x));
+    const zS = z0 * surfR(bm, br, new V3(x, dyB, z0)) / br;
+    const tail = P(new THREE.BoxGeometry(hr * .3, tl, hr * .08), scarfM);
+    tail.rotation.order = 'YXZ';
+    tail.rotation.set(Math.atan2(-dyB, zS), Math.atan2(x, zS), 0);
+    tail.position.set(x, yT, zS + hr * .06);
   }
   if (v('buttons') !== 'none') for (const yy of [.42, .12, -.18])
-    P(new THREE.SphereGeometry(br * .075, 10, 8), coalMat).position.set(0, B.y + yy * br, Math.sqrt(1 - yy * yy) * br * .99);
+    P(new THREE.SphereGeometry(br * .075, 10, 8), coalMat).position.copy(onBall(bc, br, bm, 0, yy, Math.sqrt(1 - yy * yy), br * .02));
   if (v('arms') !== 'none') for (const sx of [-1, 1]) {
     const pivot = new THREE.Group(), len = .8 + br * .6;
     pivot.position.set(sx * br * .9, B.y + br * .25, 0);
@@ -809,15 +831,16 @@ const okNum = v => typeof v === 'number' && isFinite(v) && v > 0 && v < 10;
 const validSnowman = d => !!d && Array.isArray(d.balls) && d.balls.length >= 2 && d.balls.length <= 3
   && d.balls.every(b => okNum(b?.r) && okNum(b?.y)) && !!d.decor && typeof d.decor === 'object';
 function buildSnowman(data) {
-  const g = new THREE.Group();
+  const g = new THREE.Group(), meshes = [];
   for (const b of data.balls) {
     const m = makeBall(b.r);
     m.position.y = b.y;
     m.rotation.set(rand() * TAU, rand() * TAU, 0);
     g.add(m);
+    meshes.push(m);
   }
   const mat = c => new THREE.MeshStandardMaterial({ color: c, roughness: .8 });
-  return { g, arms: buildDecor(g, data.balls, data.decor, mat(data.decor.hatColor), mat(data.decor.scarfColor)) };
+  return { g, arms: buildDecor(g, data.balls, data.decor, mat(data.decor.hatColor), mat(data.decor.scarfColor), meshes) };
 }
 // 다른 사람이 보낸 소품 설정은 아는 모양과 색만 남긴다
 function cleanDecor(d) {
