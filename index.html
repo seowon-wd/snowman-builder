@@ -38,9 +38,9 @@ button { font: inherit; color: inherit; }
 .corner { position: fixed; top: calc(env(safe-area-inset-top, 0px) + 14px); right: max(14px, calc(env(safe-area-inset-right, 0px) + 14px)); display: flex; gap: 8px; }
 .icon { min-width: 44px; height: 44px; padding: 0 12px; border-radius: 999px; border: 1px solid var(--line); background: var(--glass); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); display: grid; place-items: center; cursor: pointer; font-family: var(--display); font-size: .95rem; }
 .icon svg { width: 22px; height: 22px; }
-#snowBtn[aria-pressed="false"] svg { opacity: .4; }
-#snowBtn .slash { display: none; }
-#snowBtn[aria-pressed="false"] .slash { display: block; }
+.toggle[aria-pressed="false"] svg { opacity: .4; }
+.toggle .slash { display: none; }
+.toggle[aria-pressed="false"] .slash { display: block; }
 
 .panel { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(env(safe-area-inset-bottom, 0px) + 16px); width: min(580px, calc(100% - 32px)); box-sizing: border-box; padding: 14px 16px; display: flex; flex-direction: column; gap: 12px; border-radius: 22px; background: var(--glass); border: 1px solid var(--line); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); }
 .row { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
@@ -101,6 +101,8 @@ kbd { font-family: var(--body); font-size: .7rem; padding: .1rem .4rem; border-r
 @media (max-width: 560px) {
   .top { top: calc(env(safe-area-inset-top, 0px) + 66px); }
   .b { font-size: .95rem; padding: .5rem .8rem; }
+  .corner { gap: 6px; }
+  .icon { min-width: 40px; height: 40px; padding: 0 8px; } /* 오른쪽 위 버튼 다섯 개가 한 줄에 들어가게 */
 }
 @media (pointer: coarse) { kbd { display: none; } }
 @media (prefers-reduced-motion: reduce) { #hint.pop { animation: none; } }
@@ -121,9 +123,16 @@ kbd { font-family: var(--body); font-size: .7rem; padding: .1rem .4rem; border-r
 <div class="corner">
   <button id="peopleBtn" class="icon" aria-expanded="false" aria-controls="people"></button>
   <button id="chatBtn" class="icon" aria-expanded="false" aria-controls="chat" hidden><span data-i18n="chat"></span><kbd>Enter</kbd><span id="chatBadge" class="badge" hidden></span></button>
-  <button id="snowBtn" class="icon" aria-pressed="true">
+  <button id="snowBtn" class="icon toggle" aria-pressed="true">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
       <path d="M12 2v20M3.3 7l17.4 10M3.3 17L20.7 7M9 3.5l3 2.5 3-2.5M9 20.5l3-2.5 3 2.5"/>
+      <path class="slash" d="M3 3l18 18" stroke-width="2.4"/>
+    </svg>
+  </button>
+  <button id="soundBtn" class="icon toggle" aria-pressed="true">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/>
+      <path d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11"/>
       <path class="slash" d="M3 3l18 18" stroke-width="2.4"/>
     </svg>
   </button>
@@ -238,7 +247,7 @@ const T = {
     o_carrot: '당근', o_rudolph: '루돌프 코', o_tangerine: '귤', o_pinecone: '솔방울', o_smile: '숯 미소',
     o_top: '실크햇', o_beanie: '털모자', o_santa: '산타 모자', o_antlers: '루돌프 뿔', o_bucket: '양동이', o_knit: '털실 목도리', o_stick: '나뭇가지',
     done: '완성하기', autoRotate: '자동 회전', again: '다시 만들기',
-    snowOn: '눈 내리기 끄기', snowOff: '눈 내리기 켜기', langBtn: 'EN', langLabel: 'Switch to English',
+    snowOn: '눈 내리기 끄기', snowOff: '눈 내리기 켜기', soundOn: '소리 끄기', soundOff: '소리 켜기', langBtn: 'EN', langLabel: 'Switch to English',
     black: '검정', red: '빨강', navy: '남색', green: '초록', yellow: '노랑', blue: '파랑', hatColor: '모자 색', scarfColor: '목도리 색',
   },
   en: {
@@ -273,7 +282,7 @@ const T = {
     o_carrot: 'Carrot', o_rudolph: 'Red nose', o_tangerine: 'Tangerine', o_pinecone: 'Pinecone', o_smile: 'Coal smile',
     o_top: 'Top hat', o_beanie: 'Beanie', o_santa: 'Santa hat', o_antlers: 'Antlers', o_bucket: 'Bucket', o_knit: 'Knit scarf', o_stick: 'Twigs',
     done: 'Finish', autoRotate: 'Auto rotate', again: 'Make another',
-    snowOn: 'Turn snowfall off', snowOff: 'Turn snowfall on', langBtn: '한국어', langLabel: '한국어로 보기',
+    snowOn: 'Turn snowfall off', snowOff: 'Turn snowfall on', soundOn: 'Turn sound off', soundOff: 'Turn sound on', langBtn: '한국어', langLabel: '한국어로 보기',
     black: 'Black', red: 'Red', navy: 'Navy', green: 'Green', yellow: 'Yellow', blue: 'Blue', hatColor: 'Hat color', scarfColor: 'Scarf color',
   },
 };
@@ -289,8 +298,10 @@ function showHint(k) {
   el.textContent = t(k);
   el.classList.remove('pop'); void el.offsetWidth; el.classList.add('pop');
 }
+const NOPE_HINTS = new Set(['tooBig', 'tooSmall', 'full', 'need2']);
 function setHint(k, flash) {
   clearTimeout(hintTimer);
+  if (flash && NOPE_HINTS.has(k)) play('nope');
   if (flash) { showHint(k); hintTimer = setTimeout(() => showHint(hintKey), 2600); }
   else { hintKey = k; showHint(k); }
 }
@@ -302,6 +313,7 @@ function applyLang() {
   $('#help').textContent = t(coarse ? 'helpTouch' : 'helpPC');
   $('#hint').textContent = t(shownHint);
   syncSnowBtn();
+  syncSoundBtn();
   renderDecorUI();
   renderPeople();
   syncChatInput();
@@ -559,6 +571,7 @@ function updateRoll(dt) {
 
   // 앞쪽 가장자리가 닿는 곳이 새 눈인지 확인
   const fresh = isFresh(ball.position.x + dir.x * (r * .8 + .05), ball.position.z + dir.z * (r * .8 + .05));
+  lastFresh = fresh; // 새 눈 위에서는 굴러가는 소리가 더 크게 난다
   const p = ball.position;
   p.addScaledVector(vel, dt);
   const lim = FIELD - r - .2;
@@ -609,6 +622,7 @@ function stackBall() {
     snowman.add(m);
     m.position.set(0, y, 0);
     stack.push({ mesh: m, r, y });
+    play('stack');
     busy = false;
     afterStackChange();
     if (stack.length === 3) goStage('decorate');
@@ -619,6 +633,7 @@ function popTop() {
   if (busy || !stack.length) return;
   const s = stack.pop();
   snowman.remove(s.mesh);
+  play('poof');
   if (ball) scene.remove(ball);
   // 카메라 쪽 옆자리에 내려놓고 다시 굴릴 수 있게
   const a = Math.atan2(camera.position.x - home.x, camera.position.z - home.z) + .6, d = (stack[0]?.r ?? 0) + s.r + 1.2;
@@ -963,7 +978,7 @@ function btn(cls, id, label, onclick, attrs = {}) {
 }
 function renderDecorUI() {
   const focused = document.activeElement?.dataset?.id; // 다시 그려도 키보드 초점 유지
-  const pick = (k, val) => { decor[k] = val; renderDecorUI(); rebuildDecor(); };
+  const pick = (k, val) => { decor[k] = val; renderDecorUI(); rebuildDecor(); play('pick'); };
   $('#slots').replaceChildren(...Object.keys(SLOTS).map(k => btn('slot', `slot-${k}`, t(k), () => { decorSlot = k; renderDecorUI(); },
     { role: 'tab', 'aria-selected': String(k === decorSlot), 'data-on': String(decor[k] !== 'none') })));
   const opts = ['none', ...SLOTS[decorSlot]].map(o => btn('b chip', `opt-${o}`, t(`o_${o}`), () => {
@@ -1006,7 +1021,7 @@ function goStage(s) {
   armPivots.forEach(p => { p.rotation.z = p.userData.base; });
   if (s === 'roll') setHint(rollHint());
   if (s === 'decorate') { setHint('decorate'); faceFront(); }
-  if (s === 'view') { setHint('view'); anim = { phase: 'spin', t: 0 }; }
+  if (s === 'view') { setHint('view'); anim = { phase: 'spin', t: 0 }; play('done'); }
 }
 function faceFront() { // 꾸밀 때는 얼굴이 보이게 정면으로
   const h = snowmanHeight(), tgt = new V3(home.x, h * .55, home.z);
@@ -1173,6 +1188,7 @@ function removeSelected() {
   const f = selected;
   if (!f || !canDelete(f)) return;
   removeFriend(f);
+  play('poof');
   if (!db) return saveFriends();
   if (f.by === myId) return saveMine(myItems.filter(it => it.id !== f.data.id));
   writeChain = writeChain.then(async () => {
@@ -1324,6 +1340,7 @@ function addMessage(m, live, key) {
   if (!m || chatMsgs.has(m.id)) return;
   chatMsgs.set(m.id, m);
   if (!live) return;
+  if (!m.mine) play('chat');
   const who = m.mine ? 'me' : key;
   if (who) say(who, m.text);
   if ($('#chat').hidden && !m.mine) {
@@ -1731,11 +1748,133 @@ async function initRoom() {
   });
 }
 
+// ---------- 소리: 파일 없이 Web Audio로 만든다 ----------
+// 브라우저는 사용자가 한 번 누른 뒤에만 소리를 낼 수 있어서, 입장 버튼(또는 첫 클릭)에서 시작한다
+let actx = null, master, sfxGain, musicGain, noiseBuf, rollGain, rollFilter, lastFresh = true, soundOn = true;
+try { soundOn = localStorage.getItem('snowman-sound') !== 'off'; } catch {}
+const mkGain = (v, to) => { const g = actx.createGain(); g.gain.value = v; if (to) g.connect(to); return g; };
+function audioStart() {
+  if (actx) { if (actx.state === 'suspended') actx.resume().catch(() => {}); return; }
+  const AC = window.AudioContext || window.webkitAudioContext;
+  if (!AC) return;
+  actx = new AC();
+  master = mkGain(soundOn ? 1 : 0, actx.destination);
+  sfxGain = mkGain(.6, master);
+  musicGain = mkGain(.22, master);
+  // 음악에 메아리를 살짝: 눈 덮인 들판처럼 멀리 퍼지게
+  const delay = actx.createDelay();
+  delay.delayTime.value = .38;
+  musicGain.connect(delay);
+  delay.connect(mkGain(.35, delay));
+  delay.connect(mkGain(.3, master));
+  const sr = actx.sampleRate;
+  noiseBuf = actx.createBuffer(1, sr, sr);
+  noiseBuf.getChannelData(0).forEach((_, i, d) => { d[i] = Math.random() * 2 - 1; });
+  // 굴러가는 소리: 짧게 바스락거리는 알갱이를 섞은 잡음을 계속 틀어 두고 속도만큼 키운다
+  const crunch = actx.createBuffer(1, sr * 2, sr), cd = crunch.getChannelData(0);
+  let env = 0;
+  for (let i = 0; i < cd.length; i++) {
+    if (Math.random() < 25 / sr) env = .5 + Math.random() * .5;
+    env *= .9993;
+    cd[i] = (Math.random() * 2 - 1) * (.15 + env);
+  }
+  const src = actx.createBufferSource();
+  src.buffer = crunch; src.loop = true;
+  rollFilter = actx.createBiquadFilter();
+  rollFilter.type = 'bandpass'; rollFilter.frequency.value = 1100; rollFilter.Q.value = .7;
+  rollGain = mkGain(0, sfxGain);
+  src.connect(rollFilter).connect(rollGain);
+  src.start();
+  setInterval(scheduleMusic, 100);
+}
+$('#enterForm').addEventListener('submit', audioStart);
+addEventListener('pointerdown', audioStart, { once: true });
+
+function tone(freq, t0, dur, { type = 'sine', vol = .3, to = sfxGain, glide } = {}) {
+  const o = actx.createOscillator(), g = mkGain(0, to);
+  o.type = type;
+  o.frequency.setValueAtTime(freq, t0);
+  if (glide) o.frequency.exponentialRampToValueAtTime(glide, t0 + dur);
+  g.gain.setValueAtTime(0, t0);
+  g.gain.linearRampToValueAtTime(vol, t0 + .01);
+  g.gain.exponentialRampToValueAtTime(.0001, t0 + dur);
+  o.connect(g);
+  o.start(t0); o.stop(t0 + dur + .05);
+}
+function noise(t0, dur, { vol = .3, freq = 1200, q = 1, type = 'bandpass', sweep } = {}) {
+  const s = actx.createBufferSource(), f = actx.createBiquadFilter(), g = mkGain(0, sfxGain);
+  s.buffer = noiseBuf;
+  f.type = type; f.Q.value = q;
+  f.frequency.setValueAtTime(freq, t0);
+  if (sweep) f.frequency.exponentialRampToValueAtTime(sweep, t0 + dur);
+  g.gain.setValueAtTime(vol, t0);
+  g.gain.exponentialRampToValueAtTime(.0001, t0 + dur);
+  s.connect(f).connect(g);
+  s.start(t0); s.stop(t0 + dur + .05);
+}
+const PENTA = [523.25, 587.33, 659.25, 783.99, 880, 1046.5, 1174.66, 1318.51]; // C 펜타토닉
+const SFX = {
+  stack(t) { tone(150, t, .3, { glide: 60, vol: .55 }); noise(t, .2, { freq: 450, type: 'lowpass', vol: .4 }); }, // 털썩
+  nope(t) { tone(440, t, .12, { type: 'triangle', vol: .16 }); tone(330, t + .12, .2, { type: 'triangle', vol: .16 }); },
+  pick(t) { const f = PENTA[Math.random() * 5 | 0]; tone(f, t, .4, { type: 'triangle', vol: .18 }); tone(f * 2, t, .25, { vol: .05 }); },
+  done(t) { [523.25, 659.25, 783.99, 1046.5].forEach((f, i) => tone(f, t + i * .11, .6, { type: 'triangle', vol: .2 })); },
+  chat(t) { tone(880, t, .12, { vol: .12 }); tone(1318.5, t + .07, .14, { vol: .08 }); },
+  shutter(t) { noise(t, .04, { freq: 3500, type: 'highpass', vol: .45 }); noise(t + .07, .06, { freq: 2500, type: 'highpass', vol: .3 }); },
+  poof(t) { noise(t, .45, { freq: 2200, sweep: 250, vol: .35 }); },
+};
+function play(name) {
+  if (!actx || !soundOn || actx.state !== 'running') return;
+  try { SFX[name](actx.currentTime); } catch {}
+}
+function updateRollSound() {
+  if (!actx) return;
+  const speed = stage === 'roll' && ball?.visible && !busy ? Math.min(vel.length() / 4, 1) : 0;
+  rollGain.gain.setTargetAtTime(speed * (lastFresh ? .5 : .22), actx.currentTime, .06);
+  rollFilter.frequency.setTargetAtTime(1300 - (ball?.userData.r ?? START_R) * 350, actx.currentTime, .1); // 클수록 낮고 묵직하게
+}
+
+// 배경 음악: 느린 오르골 멜로디(32칸) 위에 마디마다 낮은 화음. 0.1초마다 0.3초 앞까지 미리 예약한다
+const MELODY = [0, 2, 4, 2, 3, 1, 2, -1, 0, 2, 4, 5, 4, 2, 3, -1, 4, 5, 7, 5, 4, 2, 3, 1, 2, 4, 3, 1, 0, -1, 0, -1];
+const BASS = [130.81, 174.61, 196.0, 220.0, 174.61, 196.0, 130.81, 196.0]; // C F G Am F G C G
+const STEP = .42;
+let mStep = 0, mNext = 0;
+function scheduleMusic() {
+  if (actx.state !== 'running') return;
+  const now = actx.currentTime;
+  if (mNext < now - .1) mNext = now + .05; // 탭이 잠들었다 깨어나면 밀린 음을 한꺼번에 치지 않는다
+  while (mNext < now + .3) {
+    const m = MELODY[mStep % MELODY.length];
+    if (m >= 0) {
+      tone(PENTA[m], mNext, 1.3, { vol: .25, to: musicGain });
+      tone(PENTA[m] * 2, mNext, .5, { vol: .04, to: musicGain }); // 오르골의 쨍한 배음
+    }
+    if (mStep % 4 === 0) {
+      const b = BASS[(mStep / 4) % BASS.length];
+      tone(b, mNext, STEP * 4, { type: 'triangle', vol: .1, to: musicGain });
+      tone(b * 1.5, mNext, STEP * 4, { vol: .05, to: musicGain });
+    }
+    mNext += STEP;
+    mStep++;
+  }
+}
+function syncSoundBtn() {
+  $('#soundBtn').setAttribute('aria-pressed', String(soundOn));
+  $('#soundBtn').setAttribute('aria-label', t(soundOn ? 'soundOn' : 'soundOff'));
+}
+$('#soundBtn').onclick = () => {
+  soundOn = !soundOn;
+  try { localStorage.setItem('snowman-sound', soundOn ? 'on' : 'off'); } catch {}
+  audioStart();
+  if (master) master.gain.setTargetAtTime(soundOn ? 1 : 0, actx.currentTime, .05);
+  syncSoundBtn();
+};
+
 // ---------- 사진 저장: 지금 보이는 장면 + 아래쪽에 닉네임과 날짜 ----------
 // claude.ai 안에서는 페이지가 직접 내려받을 수 없어서 downloads 기능으로, 밖(GitHub Pages)에서는 링크로 저장한다
 let downloads = null;
 if (window.claude?.use) use('downloads').then(d => { downloads = d; $('#photoBtn').hidden = !d; });
 async function takePhoto() {
+  play('shutter');
   const ringWas = ring.visible;
   ring.visible = false; // 선택 고리는 사진에 넣지 않는다
   renderer.render(scene, camera);
@@ -1789,6 +1928,7 @@ renderer.setAnimationLoop(() => {
   const dt = Math.min(clock.getDelta(), .05);
   elapsed += dt;
   updateRoll(dt);
+  updateRollSound();
   runTweens(dt);
   updateAnim(dt);
   updateFriends(dt);
