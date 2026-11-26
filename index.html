@@ -120,7 +120,7 @@ kbd { font-family: var(--body); font-size: .7rem; padding: .1rem .4rem; border-r
 
 <div class="corner">
   <button id="peopleBtn" class="icon" aria-expanded="false" aria-controls="people"></button>
-  <button id="chatBtn" class="icon" aria-expanded="false" aria-controls="chat" hidden><span data-i18n="chat"></span><span id="chatBadge" class="badge" hidden></span></button>
+  <button id="chatBtn" class="icon" aria-expanded="false" aria-controls="chat" hidden><span data-i18n="chat"></span><kbd>Enter</kbd><span id="chatBadge" class="badge" hidden></span></button>
   <button id="snowBtn" class="icon" aria-pressed="true">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
       <path d="M12 2v20M3.3 7l17.4 10M3.3 17L20.7 7M9 3.5l3 2.5 3-2.5M9 20.5l3-2.5 3 2.5"/>
@@ -224,7 +224,7 @@ const T = {
     together: '함께 {n}명', peopleTitle: '지금 눈밭에 있는 사람', you: '나', someone: '누군가',
     invite: '친구를 부르려면 이 페이지를 공유해 주세요. 페이지를 연 사람은 모두 같은 눈밭에서 만들어요.',
     changeNick: '닉네임 바꾸기',
-    chat: '채팅', send: '보내기', chatPlaceholder: '메시지를 입력하세요', chatOffline: '연결되면 보낼 수 있어요',
+    chat: '채팅', send: '보내기', chatPlaceholder: '메시지를 입력하세요', chatPlaceholderPC: '메시지를 입력하세요. Esc로 닫아요', chatOffline: '연결되면 보낼 수 있어요',
     chatEmpty: '아직 대화가 없어요. 먼저 인사해 보세요', chatViewOnly: '보기 권한으로는 메시지를 보낼 수 없어요',
     saveFail: '눈사람을 저장하지 못했어요. 잠시 뒤 다시 해 보세요', offline: '다른 사람의 눈사람을 아직 불러오지 못했어요',
     diameter: '지름', stack: '눈사람에 올리기', undo: '맨 위 내리기', reset: '처음부터',
@@ -258,7 +258,7 @@ const T = {
     together: '{n} here', peopleTitle: 'In the snowfield now', you: 'you', someone: 'Someone',
     invite: 'Share this page to invite friends. Everyone who opens it builds in the same snowfield.',
     changeNick: 'Change nickname',
-    chat: 'Chat', send: 'Send', chatPlaceholder: 'Type a message', chatOffline: 'You can send once connected',
+    chat: 'Chat', send: 'Send', chatPlaceholder: 'Type a message', chatPlaceholderPC: 'Type a message. Esc to close', chatOffline: 'You can send once connected',
     chatEmpty: 'No messages yet. Say hi', chatViewOnly: "View-only access can't send messages",
     saveFail: "Couldn't save the snowman. Try again in a moment", offline: "Other people's snowmen haven't loaded yet",
     diameter: 'Diameter', stack: 'Add to snowman', undo: 'Take off top', reset: 'Start over',
@@ -1236,16 +1236,32 @@ $('#peopleBtn').onclick = () => togglePanel('#people', '#peopleBtn');
 const chatLog = $('#chatLog'), chatInput = $('#chatInput');
 let unread = 0, chatOnline = false, chatBlocked = false;
 const cleanText = v => typeof v === 'string' ? v.replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, 200) : '';
-$('#chatBtn').onclick = () => {
-  if (!togglePanel('#chat', '#chatBtn')) return;
+function chatOpened() {
   unread = 0;
   $('#chatBadge').hidden = true;
   chatLog.scrollTop = chatLog.scrollHeight;
+}
+$('#chatBtn').onclick = () => {
+  if (!togglePanel('#chat', '#chatBtn')) return;
+  chatOpened();
   if (!coarse) chatInput.focus();
 };
+// Enter: 채팅창을 열고 바로 입력. Esc: 닫고 다시 굴리기로
+addEventListener('keydown', e => {
+  if (e.key !== 'Enter' || e.isComposing || $('#chatBtn').hidden || !enterEl.hidden || e.target.closest?.('input, textarea')) return;
+  if (e.target.closest?.('button') && e.target.matches(':focus-visible')) return; // 키보드로 버튼을 누르는 중이면 그 버튼에 맡긴다
+  e.preventDefault();
+  if ($('#chat').hidden) { togglePanel('#chat', '#chatBtn'); chatOpened(); }
+  chatInput.focus();
+});
+chatInput.addEventListener('keydown', e => {
+  if (e.key !== 'Escape') return;
+  togglePanel('#chat', '#chatBtn'); // 열려 있으니 닫힌다
+  chatInput.blur();
+});
 function syncChatInput() {
   chatInput.disabled = !chatOnline || chatBlocked;
-  chatInput.placeholder = t(chatOnline ? 'chatPlaceholder' : 'chatOffline');
+  chatInput.placeholder = t(!chatOnline ? 'chatOffline' : coarse ? 'chatPlaceholder' : 'chatPlaceholderPC');
   chatInput.setAttribute('aria-label', t('chatPlaceholder'));
   $('#chatNote').hidden = !chatBlocked;
 }
